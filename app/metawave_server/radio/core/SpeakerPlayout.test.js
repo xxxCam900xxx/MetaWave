@@ -301,3 +301,37 @@ test("jump by filename selects the intended track and cover after queue reorderi
   assert.equal(radio.getQueueState().queue[radio.currentIndex].song, "b.mp3");
   assert.equal(radio.jumpToSong("missing.mp3"), false);
 });
+
+test("jumping ahead reinserts only skipped songs without shuffling the remaining queue", () => {
+  resetRadio();
+  radio.queue = ["played", "current", "skip1", "skip2", "target", "next1", "next2", "next3"]
+    .map(name => ({ filename: `${name}.mp3`, duration: 0 }));
+  radio.currentIndex = 1;
+  const random = Math.random;
+  const values = [0.5, 0.99];
+  Math.random = () => values.shift();
+  try {
+    assert.equal(radio.jumpToSong("target.mp3"), true);
+    assert.equal(radio.currentIndex, 2);
+    assert.deepEqual(radio.queue.map(song => song.filename), [
+      "played.mp3", "current.mp3", "target.mp3", "next1.mp3", "next2.mp3",
+      "skip1.mp3", "next3.mp3", "skip2.mp3",
+    ]);
+    assert.equal(radio.getQueueState().queue[radio.currentIndex].song, "target.mp3");
+  } finally {
+    Math.random = random;
+  }
+});
+
+test("jumping to the next or last song keeps every other song in the queue", () => {
+  resetRadio();
+  radio.queue = ["current", "next", "last"].map(name => ({ filename: `${name}.mp3`, duration: 0 }));
+  assert.equal(radio.jumpToSong("next.mp3"), true);
+  assert.deepEqual(radio.queue.map(song => song.filename), ["current.mp3", "next.mp3", "last.mp3"]);
+
+  resetRadio();
+  radio.queue = ["current", "skip1", "skip2", "last"].map(name => ({ filename: `${name}.mp3`, duration: 0 }));
+  assert.equal(radio.jumpToSong("last.mp3"), true);
+  assert.equal(radio.getMeta().filename, "last.mp3");
+  assert.deepEqual(radio.queue.slice(2).map(song => song.filename).sort(), ["skip1.mp3", "skip2.mp3"]);
+});

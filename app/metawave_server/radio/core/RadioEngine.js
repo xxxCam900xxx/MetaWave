@@ -659,11 +659,11 @@ export class RadioEngine extends EventEmitter {
       const target    = this.queue[idx];
       const skipped   = this.queue.slice(this.currentIndex + 1, idx);
       const remaining = this.queue.slice(idx + 1);
-      const leftovers = [...skipped, ...remaining];
-      const shuffled  = this.minArtistDistance === 0
-        ? this._fisherYates([...leftovers])
-        : this.smartShuffle(leftovers, target);
-      this.queue = [...played, target, ...shuffled];
+      for (const song of skipped) {
+        const insertPos = Math.floor(Math.random() * (remaining.length + 1));
+        remaining.splice(insertPos, 0, song);
+      }
+      this.queue = [...played, target, ...remaining];
       this.lastQueueHash = null;
       this.cachedQueueState = null;
       this._startTrack(played.length);
