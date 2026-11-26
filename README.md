@@ -9,6 +9,11 @@ MetaWave ist ein innovativer Audio-Media-Server mit Client-Anwendung, der es erm
 
 MetaWave löst das Problem des gemeinsamen Musik-Streamings ohne Werbung und mit vollständiger Kontrolle über die Playlist. Jeder verbundene Client kann Songs überspringen, neu shuffeln und die Lautstärke anpassen - alles synchron für alle Teilnehmer.
 
+Beim Auswählen eines späteren Titels in der Queue werden nur die
+übersprungenen Titel zufällig wieder in die verbleibende Queue eingefügt.
+Die Reihenfolge der anderen Titel bleibt erhalten; der Shuffle-Button mischt
+die verbleibende Queue.
+
 ### Hauptfunktionen
 - **Werbefreies Streaming** von YouTube-Playlists
 - **Synchrones Hören** mit mehreren Teilnehmern
@@ -49,6 +54,8 @@ Anschliessend [http://localhost](http://localhost) öffnen. Für den ersten Star
 mit Konfiguration und Image-Build siehe die
 [einfache Docker-Anleitung](docker/QUICKSTART.md). Der Client läuft bereits
 im Container; ein zusätzliches `npm start` ist dafür nicht nötig.
+Für einen Linux-Server mit bestehender Installation, Backup, Update und
+Playlist-Sync siehe die [Server-Anleitung](DEPLOYMENT.md).
 
 ## Architektur & Infrastruktur
 
@@ -75,7 +82,7 @@ im Container; ein zusätzliches `npm start` ist dafür nicht nötig.
 
 | Datei | Beschreibung |
 |-------|-------------|
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Produktive Deployment-Anleitung |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Linux-Server: Backup, Update, Start und Playlist-Sync |
 | [URL_LOGIN.md](URL_LOGIN.md) | URL-Parameter Login Feature |
 | [concept/README.md](concept/README.md) | Detaillierte Projektbeschreibung |
 | [concept/ENDPOINTS.md](concept/ENDPOINTS.md) | API-Dokumentation |
