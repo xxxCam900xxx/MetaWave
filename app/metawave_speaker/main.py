@@ -27,7 +27,7 @@ from llm_client import generate_script
 from history import mark_played, unseen
 from markets import DEFAULT_WATCHLIST, fetch_markets
 from program import DEFAULTS, WEEKDAYS, planned_format, select_program
-from scheduler import ZONE, broadcasts, next_events
+from scheduler import BROADCAST_TIMES, ZONE, broadcasts, next_events
 from speech import clean
 from tts_engine import TTSEngine
 from weather import fetch_weather
@@ -68,7 +68,7 @@ class MarketSymbol(BaseModel):
 
 class Config(BaseModel):
     enabled: bool = False
-    times: list[str] = ["08:00", "10:00", "14:00", "16:00"]
+    times: list[str] = Field(default_factory=lambda: list(BROADCAST_TIMES))
     rss_urls: list[str] = Field(default_factory=lambda: list(DEFAULT_FEEDS))
     week_plan: dict[str, dict[str, str]] = Field(default_factory=lambda: copy.deepcopy(DEFAULTS["week_plan"]))
     hosts: dict[str, Host] = Field(default_factory=lambda: {key: Host(**value) for key, value in DEFAULTS["hosts"].items()})
@@ -83,7 +83,7 @@ class Config(BaseModel):
         if set(value) != set(WEEKDAYS):
             raise ValueError("Der Wochenplan benötigt alle sieben Wochentage")
         for slots in value.values():
-            if any(not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", slot)
+            if any(slot not in BROADCAST_TIMES
                    or format_id not in DEFAULTS["formats"] for slot, format_id in slots.items()):
                 raise ValueError("Ungültige Sendezeit oder Format-ID im Wochenplan")
         return value
@@ -112,11 +112,9 @@ class Config(BaseModel):
     @field_validator("times")
     @classmethod
     def valid_times(cls, values: list[str]) -> list[str]:
-        if not values or len(values) > 24 or len(set(values)) != len(values):
-            raise ValueError("Eine bis 24 verschiedene Sendezeiten eingeben")
-        if any(not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value) for value in values):
-            raise ValueError("Sendezeiten müssen das Format HH:MM haben")
-        return sorted(values)
+        if sorted(values) != list(BROADCAST_TIMES):
+            raise ValueError("Die täglichen Sendezeiten sind fest vorgegeben")
+        return list(BROADCAST_TIMES)
 
     @field_validator("rss_urls")
     @classmethod
@@ -154,8 +152,26 @@ class Speaker:
             if feeds_changed:
                 log.warning("Gespeicherte RSS-Quellen werden durch die festen Quellen ersetzt")
                 stored["rss_urls"] = list(DEFAULT_FEEDS)
+            schedule_changed = stored.get("times") != list(BROADCAST_TIMES)
+            if schedule_changed:
+                stored["times"] = list(BROADCAST_TIMES)
+            stored_plan = stored.get("week_plan")
+            if stored_plan is None:
+                stored_plan = copy.deepcopy(DEFAULTS["week_plan"])
+                stored["week_plan"] = stored_plan
+                schedule_changed = True
+            for day, default_slots in DEFAULTS["week_plan"].items():
+                if day in stored_plan:
+                    slots = stored_plan[day]
+                    for slot in list(slots):
+                        if slot not in BROADCAST_TIMES:
+                            del slots[slot]
+                            schedule_changed = True
+                    if "12:00" not in slots:
+                        slots["12:00"] = default_slots["12:00"]
+                        schedule_changed = True
             self.config = Config.model_validate(stored)
-            if feeds_changed:
+            if feeds_changed or schedule_changed:
                 write_json(CONFIG, self.config.model_dump())
         else:
             self.config = Config()
@@ -311,8 +327,9 @@ class Speaker:
                 else:
                     self.tts.render(script, temporary, speaker=host.voice)
             duration = add_jingles(temporary)
-            if not 10 <= duration <= 180:
-                raise ValueError(f"Sprecherbeitrag dauert {duration:.1f} Sekunden; benötigt werden 10 bis 180 Sekunden")
+            max_duration = program.get("max_audio_seconds", 180)
+            if not 10 <= duration <= max_duration:
+                raise ValueError(f"Sprecherbeitrag dauert {duration:.1f} Sekunden; benötigt werden 10 bis {max_duration} Sekunden")
             os.replace(temporary, AUDIO / filename)
         finally:
             temporary.unlink(missing_ok=True)

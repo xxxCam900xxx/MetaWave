@@ -13,6 +13,14 @@ from speech import clean
 logger = logging.getLogger(__name__)
 
 OUTRO = "Und jetzt geht's weiter mit unseren Hits!"
+LEADING_GREETING = re.compile(
+    r"^\s*(?:(?:guten\s+(?:morgen|tag|abend)|hallo|grüezi|gruezi)"
+    r"(?:\s+(?:und\s+)?(?:herzlich\s+)?willkommen"
+    r"(?:\s+bei\s+MetaWave Radio)?"
+    r"(?:,\s*eurem Sender für die besten Hits)?)?"
+    r"(?:[\s,!.:;]+|$))+",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -25,6 +33,10 @@ class NewsItem:
 
 class LLMError(RuntimeError):
     """The local language model could not produce a bulletin."""
+
+
+def _remove_leading_greeting(text: str) -> str:
+    return LEADING_GREETING.sub("", text, count=1).lstrip(" ,.!:;")
 
 
 def _number(value: int) -> str:
@@ -115,7 +127,22 @@ def generate_script(
             raise ValueError("Für das Sendeformat fehlt ein Moderator")
         if dialog and not cohost:
             raise ValueError("Für einen Dialog fehlt der Co-Moderator")
-        duration = "rund 60 Sekunden" if program["name"].startswith("60 Sekunden") else "ungefähr 90 bis 140 Sekunden"
+        short_format = program["name"].startswith("60 Sekunden")
+        duration = program.get(
+            "duration", "rund 60 Sekunden" if short_format else "ungefähr 90 bis 140 Sekunden"
+        )
+        word_count = program.get(
+            "word_count", "110 bis 130 Wörter" if short_format else "200 bis 250 Wörter"
+        )
+        fact_instruction = (
+            "Genau zwei Schlagzeilen beruhen auf unterschiedlichen gelieferten Meldungen und geben "
+            "deren Fakten korrekt wieder. Nur eine weitere, harmlose Quiz-Schlagzeile darf erfunden "
+            "sein; kennzeichne sie bei der Auflösung ausdrücklich als erfunden und erfinde keine "
+            "weiteren Fakten. "
+            if program.get("one_fictional_quiz_option")
+            else "Nutze ausschliesslich die mitgelieferten Fakten und erfinde niemals Nachrichten, "
+            "Fakten, Zusammenhänge, Wetter, Kurse oder Kursursachen. "
+        )
         dialog_instruction = (
             "Schreibe einen Dialog. Jede Zeile beginnt exakt mit [HOST_A]: oder [HOST_B]:. "
             f"HOST_A ist {host['name']}; HOST_B ist {cohost['name']} und {cohost['character']}. "
@@ -125,10 +152,16 @@ def generate_script(
             {"role": "system", "content": (
                 f"Du gestaltest {program['name']} bei MetaWave Radio. "
                 f"Moderator {host['name']} ist {host['character']}; Tonalität: {program['tone']}. "
-                f"{program['prompt']} Dauer {duration}. "
-                "Nutze ausschliesslich die mitgelieferten Fakten und erfinde niemals Nachrichten, "
-                "Fakten, Zusammenhänge, Wetter, Kurse oder Kursursachen. "
-                "Bei fehlenden Daten erwähne kurz, dass keine aktuellen Angaben vorliegen. "
+                f"{program['prompt']} Dauer {duration}, Zielumfang {word_count}. "
+                "Fasse Meldungen nicht nur in ein oder zwei Sätzen zusammen. Erkläre so konkret wie "
+                "durch die Fakten möglich, was passiert ist, wer oder was betroffen ist und welche "
+                "Folgen oder Bedeutung genannt werden. Nimm verfügbare Einzelheiten wie Zahlen, "
+                "Zeitpunkte und Orte auf und erkläre Fachbegriffe kurz. Nutze mehrere verständliche "
+                "Sätze pro Thema, damit das Publikum den Zusammenhang nachvollziehen kann. "
+                "Wenn die Fakten für mehr Details nicht ausreichen, sage das knapp und spekuliere "
+                "nicht oder wiederhole Informationen, nur um den Beitrag zu verlängern. "
+                + fact_instruction
+                + "Bei fehlenden Daten erwähne kurz, dass keine aktuellen Angaben vorliegen. "
                 "Nenne bei Marktständen den mitgelieferten Schweizer Zeitpunkt des letzten Kurses. "
                 "Alte Kurse nicht als live oder Schlusskurse ausgeben. "
                 "Keine Finanzberatung. Humor nur über harmlose Alltagsdinge, nie über Leid. "
@@ -177,15 +210,18 @@ def generate_script(
                         raise LLMError("Dialog enthält eine ungültige Sprecherzeile")
                     continue
                 spoken = clean(match.group(2), (item.source for item in items))
+                if not lines:
+                    spoken = _remove_leading_greeting(spoken)
                 if spoken:
                     lines.append(f"[{match.group(1)}]: {spoken}")
             if not lines or {line.split("]", 1)[0] for line in lines} != {"[HOST_A", "[HOST_B"}:
                 raise LLMError("Dialog benötigt beide Moderatoren")
             return "\n".join([f"[HOST_A]: {clean(intro)}", *lines, f"[HOST_A]: {OUTRO}"])
-        body = clean(body, (item.source for item in items))
+        body = _remove_leading_greeting(clean(body, (item.source for item in items)))
         if not body:
             raise LLMError("Sprechertext ist nach Bereinigung leer")
         return f"{clean(intro)}\n\n{body}\n\n{OUTRO}"
+    body = _remove_leading_greeting(body)
     return (
         f"{greeting} und willkommen bei MetaWave Radio, eurem Sender für die besten Hits. "
         f"Ich bin Alex und hier ist euer MetaWave Update um {_spoken_time(target_time)}.\n\n"

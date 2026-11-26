@@ -177,6 +177,19 @@ export const settingsStyles = StyleSheet.create<any>({
     fontSize: 12,
     marginBottom: 6,
   },
+  speakerTimesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 8,
+  },
+  speakerTimeChip: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.backgroundDark,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
   timeInput: {
     color: colors.textPrimary,
     backgroundColor: colors.backgroundDark,

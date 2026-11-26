@@ -20,6 +20,18 @@ class LLMClientTests(unittest.TestCase):
         self.assertEqual(json.loads(payload["messages"][1]["content"]), [{"titel": "Titel", "zusammenfassung": "Inhalt"}])
         self.assertIn("Nenne keine Nachrichtenquellen", payload["messages"][0]["content"])
 
+    def test_model_greeting_is_not_repeated_in_the_script(self):
+        response = io.BytesIO(json.dumps({
+            "message": {"content": "Guten Morgen und willkommen bei MetaWave Radio. Die Nachricht."}
+        }).encode())
+        with patch("urllib.request.urlopen", return_value=response):
+            result = generate_script(
+                [NewsItem("Titel", "Inhalt", "Quelle")],
+                datetime(2026, 11, 19, 8, 0, tzinfo=timezone.utc),
+            )
+        self.assertEqual(result.count("Guten Morgen"), 1)
+        self.assertIn("Die Nachricht.", result)
+
     def test_spoken_times_use_the_target_time(self):
         examples = [(0, 0, "Hallo", "null Uhr"), (1, 1, "Hallo", "ein Uhr eins"),
                     (14, 30, "Guten Tag", "vierzehn Uhr dreissig"),

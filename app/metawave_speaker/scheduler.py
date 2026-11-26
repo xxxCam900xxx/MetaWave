@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 UTC = timezone.utc
 ZONE = ZoneInfo("Europe/Zurich")
+BROADCAST_TIMES = ("08:00", "10:00", "12:00", "14:00", "16:00")
 
 
 def broadcasts(times: list[str], start: datetime, days: int = 3) -> list[datetime]:

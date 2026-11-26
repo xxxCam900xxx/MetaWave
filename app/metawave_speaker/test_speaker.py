@@ -137,7 +137,7 @@ class ApiTests(unittest.TestCase):
     def test_preview_runs_pipeline_and_is_persisted_without_scheduling_playout(self):
         config = self.client.get("/config").json()
         self.assertFalse(config["enabled"])
-        self.assertEqual(config["times"], ["08:00", "10:00", "14:00", "16:00"])
+        self.assertEqual(config["times"], ["08:00", "10:00", "12:00", "14:00", "16:00"])
         response = self.client.post("/trigger-prepare")
         self.assertEqual(response.status_code, 202)
         job_id = response.json()["id"]
@@ -158,16 +158,20 @@ class ApiTests(unittest.TestCase):
         config = self.client.get("/config").json()
         invalid = dict(config, times=["25:00"])
         self.assertEqual(self.client.post("/config", json=invalid).status_code, 422)
-        now = datetime.now(UTC).replace(second=0, microsecond=0)
-        config.update(enabled=True, times=[now.astimezone(ZONE).strftime("%H:%M")])
+        invalid = dict(config, times=["12:00"])
+        self.assertEqual(self.client.post("/config", json=invalid).status_code, 422)
+        invalid_plan = dict(config)
+        invalid_plan["week_plan"] = {day: dict(slots) for day, slots in config["week_plan"].items()}
+        invalid_plan["week_plan"]["monday"]["13:00"] = "deep_dive"
+        self.assertEqual(self.client.post("/config", json=invalid_plan).status_code, 422)
+        target = datetime(2026, 11, 23, 8, tzinfo=ZONE).astimezone(UTC)
+        config["enabled"] = True
         self.assertEqual(self.client.post("/config", json=config).status_code, 200)
-        target = now
         path = main.job_path(target, main.speaker.config)
         filename = "speaker-" + "a" * 32 + ".wav"
         main.write_json(path, {"state": "ready", "filename": filename, "duration": 12})
-        clock = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(seconds=0.5)
         with patch("main.datetime", wraps=datetime) as mocked_clock:
-            mocked_clock.now.return_value = clock
+            mocked_clock.now.return_value = target + timedelta(milliseconds=500)
             episode = self.client.post("/internal/due", json={"playing": True}).json()["episode"]
             self.assertEqual(episode["filename"], filename)
             self.assertIsNone(self.client.post("/internal/due", json={"playing": True}).json()["episode"])
@@ -187,13 +191,30 @@ class ApiTests(unittest.TestCase):
         migrated = main.Speaker().config
         self.assertEqual(migrated.rss_urls, main.DEFAULT_FEEDS)
         self.assertTrue(migrated.enabled)
-        self.assertEqual(migrated.times, ["12:00"])
+        self.assertEqual(migrated.times, list(main.BROADCAST_TIMES))
+        self.assertEqual(main.read_json(main.CONFIG), migrated.model_dump())
+
+    def test_existing_schedule_migrates_to_daily_noon_quiz_slot(self):
+        stored = self.client.get("/config").json()
+        stored["times"] = ["08:00", "10:00", "14:00", "16:00"]
+        for slots in stored["week_plan"].values():
+            slots.pop("12:00")
+            slots["13:00"] = "deep_dive"
+        main.write_json(main.CONFIG, stored)
+
+        migrated = main.Speaker().config
+
+        self.assertEqual(migrated.times, ["08:00", "10:00", "12:00", "14:00", "16:00"])
+        self.assertEqual(
+            {day: slots["12:00"] for day, slots in migrated.week_plan.items()},
+            {day: slots["12:00"] for day, slots in main.Config().week_plan.items()},
+        )
+        self.assertTrue(all("13:00" not in slots for slots in migrated.week_plan.values()))
         self.assertEqual(main.read_json(main.CONFIG), migrated.model_dump())
 
     def test_today_program_uses_swiss_date_saved_plan_and_enabled_times(self):
         config = self.client.get("/config").json()
         config["enabled"] = True
-        config["times"] = ["08:00", "12:00", "14:00"]
         config["week_plan"]["friday"]["12:00"] = "deep_dive"
         self.assertEqual(self.client.post("/config", json=config).status_code, 200)
         with patch("main.datetime", wraps=datetime) as clock:
@@ -207,8 +228,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             [(entry["time"], entry["format_id"], entry["host"], entry["is_next"]) for entry in status["today_program"]],
             [("08:00", "morgen_kompass", "Lukas", False),
+             ("10:00", "klugscheisser_60s", "Max", False),
              ("12:00", "deep_dive", "Elena", True),
-             ("14:00", "realitaets_check", "Max", False)],
+             ("14:00", "realitaets_check", "Max", False),
+             ("16:00", "presseschau_absurd", "Max", False)],
         )
         config["enabled"] = False
         self.assertEqual(self.client.post("/config", json=config).status_code, 200)
@@ -221,7 +244,8 @@ class ApiTests(unittest.TestCase):
 
     def test_next_program_can_be_tomorrow_and_shows_prepared_fallback(self):
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=["08:00"])
+        config["enabled"] = True
+        config["week_plan"]["saturday"]["08:00"] = "klugscheisser_60s"
         self.assertEqual(self.client.post("/config", json=config).status_code, 200)
         now = datetime(2026, 11, 20, 23, 30, tzinfo=ZONE)
         target = datetime(2026, 11, 21, 8, 0, tzinfo=ZONE).astimezone(UTC)
@@ -301,11 +325,13 @@ class ApiTests(unittest.TestCase):
 
     def test_status_uses_next_broadcast_job_not_last_updated_job(self):
         now = datetime.now(UTC).replace(second=0, microsecond=0)
-        target = now + timedelta(hours=2)
-        later = target + timedelta(hours=1)
+        targets = [
+            target for target in broadcasts(list(main.BROADCAST_TIMES), now, days=3)
+            if target > now
+        ]
+        target, later = targets[:2]
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=[target.astimezone(ZONE).strftime("%H:%M"),
-                                          later.astimezone(ZONE).strftime("%H:%M")])
+        config["enabled"] = True
         self.client.post("/config", json=config)
         first_path = main.job_path(target, main.speaker.config)
         later_path = main.job_path(later, main.speaker.config)
@@ -334,16 +360,16 @@ class ApiTests(unittest.TestCase):
 
     def test_status_shows_the_claimed_broadcast_while_waiting_for_a_song_end(self):
         now = datetime.now(UTC).replace(second=0, microsecond=0)
+        target = next_events(list(main.BROADCAST_TIMES), now)[1]
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=[now.astimezone(ZONE).strftime("%H:%M"),
-                                          (now + timedelta(hours=1)).astimezone(ZONE).strftime("%H:%M")])
+        config["enabled"] = True
         self.client.post("/config", json=config)
-        path = main.job_path(now, main.speaker.config)
-        main.write_json(path, {"state": "claimed", "target": now.isoformat(), "script": "Aktuelle Nachrichten"})
+        path = main.job_path(target, main.speaker.config)
+        main.write_json(path, {"state": "claimed", "target": target.isoformat(), "script": "Aktuelle Nachrichten"})
         with patch("main.datetime", wraps=datetime) as clock:
-            clock.now.return_value = now + timedelta(minutes=4)
+            clock.now.return_value = target + timedelta(minutes=4)
             status = self.client.get("/status").json()
-        self.assertEqual(status["next_broadcast"], now.isoformat())
+        self.assertEqual(status["next_broadcast"], target.isoformat())
         self.assertEqual(status["next_broadcast_state"], "claimed")
         self.assertEqual(status["next_broadcast_script"], "Aktuelle Nachrichten")
 
@@ -370,20 +396,21 @@ class ApiTests(unittest.TestCase):
 
     def test_paused_radio_skips_ready_episode(self):
         now = datetime.now(UTC).replace(second=0, microsecond=0)
+        target = next_events(list(main.BROADCAST_TIMES), now)[1]
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=[now.astimezone(ZONE).strftime("%H:%M")])
+        config["enabled"] = True
         self.client.post("/config", json=config)
-        path = main.job_path(now, main.speaker.config)
+        path = main.job_path(target, main.speaker.config)
         main.write_json(path, {"state": "ready", "filename": "speaker-" + "b" * 32 + ".wav", "duration": 4})
         with patch("main.datetime", wraps=datetime) as mocked_clock:
-            mocked_clock.now.return_value = now + timedelta(seconds=0.5)
+            mocked_clock.now.return_value = target + timedelta(milliseconds=500)
             self.assertIsNone(self.client.post("/internal/due", json={"playing": False}).json()["episode"])
         self.assertEqual(main.read_json(path)["state"], "skipped")
 
     def test_scheduled_preparation_starts_one_hour_before_and_is_claimed_at_airtime(self):
-        target = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(hours=1)
+        target = datetime(2026, 11, 23, 8, tzinfo=ZONE).astimezone(UTC)
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=[target.astimezone(ZONE).strftime("%H:%M")])
+        config["enabled"] = True
         self.client.post("/config", json=config)
         path = main.job_path(target, main.speaker.config)
         with patch("main.datetime", wraps=datetime) as clock:
@@ -429,8 +456,25 @@ class ApiTests(unittest.TestCase):
     def test_too_long_audio_fails_instead_of_being_published(self):
         with patch("main.add_jingles", return_value=180.01):
             with self.assertRaisesRegex(ValueError, "10 bis 180"):
-                main.speaker.prepare_sync(main.speaker.config, datetime.now(UTC), "speaker-test.wav")
+                main.speaker.prepare_sync(
+                    main.speaker.config, datetime(2026, 11, 23, 8, tzinfo=ZONE), "speaker-test.wav"
+                )
         self.assertFalse((main.AUDIO / "speaker-test.wav").exists())
+
+    def test_long_quiz_accepts_audio_up_to_210_seconds(self):
+        format_id = "drei_schlagzeilen_luege"
+        program = main.DEFAULTS["formats"][format_id]
+        items = [
+            NewsItem("Kurioser Fund", "Ein ungewöhnlicher Gegenstand.", "Quelle"),
+            NewsItem("Tierischer Rekord", "Ein Hund gewinnt einen Wettbewerb.", "Quelle"),
+        ]
+        with patch("main.select_program", return_value=(format_id, program, items)), \
+                patch("main.add_jingles", return_value=200.01):
+            result = main.speaker.prepare_sync(
+                main.speaker.config, datetime(2026, 11, 24, 12, tzinfo=ZONE), "speaker-long-quiz.wav"
+            )
+        self.assertEqual(result["duration"], 200.01)
+        self.assertTrue((main.AUDIO / "speaker-long-quiz.wav").exists())
 
     def test_topic_limit_keeps_interleaved_feed_order(self):
         feeds = [[NewsItem(f"{feed}-{index}", "Zusammenfassung", "Quelle", f"https://example.org/{feed}-{index}") for index in range(count)]
@@ -509,9 +553,9 @@ class ApiTests(unittest.TestCase):
         self.assertFalse((main.AUDIO / combined).exists())
 
     def test_slow_preparation_is_not_aired_late(self):
-        target = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(hours=1)
+        target = datetime(2026, 11, 23, 8, tzinfo=ZONE).astimezone(UTC)
         config = self.client.get("/config").json()
-        config.update(enabled=True, times=[target.astimezone(ZONE).strftime("%H:%M")])
+        config["enabled"] = True
         self.client.post("/config", json=config)
         path = main.job_path(target, main.speaker.config)
         started = threading.Event()

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Switch, Text, TouchableOpacity, View } from "react-native";
 import { Audio } from "expo-av";
 import { API_BASE } from "../config";
 import { settingsStyles as styles } from "../styles/settingsStyles";
@@ -18,7 +18,6 @@ type SpeakerStatus = {
 
 export default function SpeakerSettings({ token, isDesktop }: { token: string; isDesktop: boolean }) {
   const [config, setConfig] = useState<SpeakerConfig | null>(null);
-  const [times, setTimes] = useState("");
   const [status, setStatus] = useState<SpeakerStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [activeJob, setActiveJob] = useState<string | null>(null);
@@ -46,7 +45,6 @@ export default function SpeakerSettings({ token, isDesktop }: { token: string; i
       const [saved, current] = await Promise.all([request<SpeakerConfig>("/config"), request<SpeakerStatus>("/status")]);
       if (!mounted.current) return;
       setConfig(saved);
-      setTimes(saved.times.join(", "));
       setStatus(current);
       setMessage("");
     } catch (error) {
@@ -80,14 +78,9 @@ export default function SpeakerSettings({ token, isDesktop }: { token: string; i
 
   const save = async (enabled: boolean) => {
     if (!config) throw new Error("Speaker-Einstellungen sind nicht geladen.");
-    const parsedTimes = times.split(",").map(value => value.trim()).filter(Boolean);
-    if (!parsedTimes.length || parsedTimes.some(value => !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) || new Set(parsedTimes).size !== parsedTimes.length) {
-      throw new Error("Bitte unterschiedliche Sendezeiten im Format HH:MM durch Kommas getrennt eingeben.");
-    }
-    const saved = await request<SpeakerConfig>("/config", "POST", { ...config, enabled, times: parsedTimes });
+    const saved = await request<SpeakerConfig>("/config", "POST", { ...config, enabled });
     if (mounted.current) {
       setConfig(saved);
-      setTimes(saved.times.join(", "));
       setStatus(await request<SpeakerStatus>("/status"));
     }
   };
@@ -206,8 +199,15 @@ export default function SpeakerSettings({ token, isDesktop }: { token: string; i
             <Switch value={config.enabled} disabled={busy} onValueChange={saveSettings}
               trackColor={{ false: "#3a3a3a", true: "#4CAF50" }} thumbColor="#ffffff" />
           </View>
-          <Text style={[styles.timeLabel, { marginTop: 16 }]}>Sendezeiten (HH:MM, durch Kommas getrennt)</Text>
-          <TextInput value={times} onChangeText={setTimes} style={styles.timeInput} editable={!busy} />
+          <Text style={[styles.timeLabel, { marginTop: 16 }]}>Feste tägliche Sendezeiten</Text>
+          <View style={styles.speakerTimesRow}>
+            {config.times.map(time => (
+              <View key={time} style={styles.speakerTimeChip}>
+                <Text style={styles.speakerProgramTime}>{time}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={[styles.settingDescription, { marginTop: 6 }]}>Täglich nach Schweizer Ortszeit</Text>
           <Text style={[styles.settingLabel, { marginTop: 20 }]}>Feste Nachrichtenquellen</Text>
           <Text style={styles.settingDescription}>Diese drei RSS-Feeds sind fest vorgegeben und können nicht geändert werden.</Text>
           {["heise online · IT", "SRF · Schweiz", "Google News · Zürich"].map((label, index) => (

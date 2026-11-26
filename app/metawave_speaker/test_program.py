@@ -33,6 +33,20 @@ class ProgramTests(unittest.TestCase):
             for index, hour in enumerate((8, 10, 14, 16)):
                 target = (monday + timedelta(days=day)).replace(hour=hour).astimezone(timezone.utc)
                 self.assertEqual(select_program(target, DEFAULTS["week_plan"], topics)[0], expected[day][index])
+        quiz_topics = [
+            NewsItem("Kurioser Rekord mit 42 Teilnehmenden", "Ein ungewöhnlicher Wettbewerb.", "Quelle"),
+            NewsItem("Skurriler Hund gewinnt", "Ein Hund sorgt mit einem kuriosen Auftritt für Aufsehen.", "Quelle"),
+        ]
+        noon_formats = [
+            "schaetz_duell", "drei_schlagzeilen_luege", "schaetz_duell",
+            "drei_schlagzeilen_luege", "schaetz_duell", "drei_schlagzeilen_luege", "schaetz_duell",
+        ]
+        for day, expected_format in enumerate(noon_formats):
+            target = (monday + timedelta(days=day)).replace(hour=12).astimezone(timezone.utc)
+            self.assertEqual(
+                select_program(target, DEFAULTS["week_plan"], quiz_topics)[0],
+                expected_format,
+            )
 
     def test_unsuitable_news_and_weekend_tech_fall_back(self):
         from copy import deepcopy
@@ -42,6 +56,24 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(select_program(target, plan, [item])[0], "feierabend_lounge")
         plan["saturday"]["10:00"] = "tech_markt_radar"
         self.assertEqual(select_program(datetime(2026, 11, 28, 10, tzinfo=ZONE), plan, [item])[0], "feierabend_lounge")
+
+    def test_quiz_slots_require_their_source_material(self):
+        number_item = NewsItem("Ein Rekord mit 42 Teilnehmenden", "Der Verein meldet 42 Teilnehmende.", "Quelle")
+        target = datetime(2026, 11, 23, 12, tzinfo=ZONE)
+        selected, _, items = select_program(target, DEFAULTS["week_plan"], [number_item])
+        self.assertEqual(selected, "schaetz_duell")
+        self.assertEqual(items, [number_item])
+
+        curious_items = [
+            NewsItem("Kurioser Fund", "Ein ungewöhnlicher Gegenstand sorgt für Aufsehen.", "Quelle"),
+            NewsItem("Hund stellt Rekord auf", "Der Hund gewinnt einen kuriosen Wettbewerb.", "Quelle"),
+        ]
+        target = datetime(2026, 11, 24, 12, tzinfo=ZONE)
+        selected, _, items = select_program(target, DEFAULTS["week_plan"], curious_items)
+        self.assertEqual(selected, "drei_schlagzeilen_luege")
+        self.assertEqual(len(items), 2)
+        selected, _, _ = select_program(target, DEFAULTS["week_plan"], curious_items[:1])
+        self.assertEqual(selected, "feierabend_lounge")
 
     def test_history_deduplicates_by_title_and_url_only_on_that_swiss_day(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -99,18 +131,55 @@ class ProgramTests(unittest.TestCase):
 
     def test_dialog_requires_real_speaker_segments_and_preserves_outro(self):
         program = DEFAULTS["formats"]["morgen_kompass"]
-        response = io.BytesIO(json.dumps({"message": {"content": "[HOST_A]: Hallo 14°C.\n[HOST_B]: Danke!"}}).encode())
-        with patch("urllib.request.urlopen", return_value=response):
+        response = io.BytesIO(json.dumps({"message": {"content": "[HOST_A]: Guten Morgen, heute 14°C.\n[HOST_B]: Danke!"}}).encode())
+        with patch("urllib.request.urlopen", return_value=response) as request:
             script = generate_script([NewsItem("Nachricht", "", "Quelle")], datetime(2026, 11, 23, 8, tzinfo=ZONE),
                                      program=program, host=DEFAULTS["hosts"]["lukas"],
                                      cohost=DEFAULTS["hosts"]["elena"], dialog=True)
         self.assertIn("[HOST_B]: Danke!", script)
         self.assertIn("vierzehn Grad", script)
+        self.assertEqual(script.count("Guten Morgen"), 1)
         self.assertTrue(script.endswith(OUTRO))
+        prompt = json.loads(request.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("200 bis 250 Wörter", prompt)
+        self.assertIn("mehrere verständliche Sätze pro Thema", prompt)
         response = io.BytesIO(b'{"message":{"content":"Unmarkierter Text"}}')
         with patch("urllib.request.urlopen", return_value=response), self.assertRaises(LLMError):
             generate_script([NewsItem("Meldung", "", "Quelle")], datetime(2026, 11, 23, 8, tzinfo=ZONE), program=program,
                             host=DEFAULTS["hosts"]["lukas"], cohost=DEFAULTS["hosts"]["elena"], dialog=True)
+
+    def test_short_program_keeps_its_60_second_word_target(self):
+        response = io.BytesIO(b'{"message":{"content":"Ein kurzer Beitrag."}}')
+        program = {"name": "60 Sekunden Klugscheisser", "tone": "locker", "prompt": "Erkläre ein Thema."}
+        with patch("urllib.request.urlopen", return_value=response) as request:
+            generate_script(
+                [NewsItem("Nachricht", "", "Quelle")],
+                datetime(2026, 11, 23, 8, tzinfo=ZONE),
+                program=program,
+                host={"name": "Max", "character": "locker"},
+            )
+        prompt = json.loads(request.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("rund 60 Sekunden", prompt)
+        self.assertIn("110 bis 130 Wörter", prompt)
+
+    def test_fake_headline_quiz_explicitly_labels_its_single_fictional_option(self):
+        response = io.BytesIO(b'{"message":{"content":"Drei Schlagzeilen."}}')
+        program = DEFAULTS["formats"]["drei_schlagzeilen_luege"]
+        with patch("urllib.request.urlopen", return_value=response) as request:
+            generate_script(
+                [
+                    NewsItem("Kurioser Fund", "Ein ungewöhnlicher Fund.", "Quelle"),
+                    NewsItem("Tierischer Rekord", "Ein Hund gewinnt einen Wettbewerb.", "Quelle"),
+                ],
+                datetime(2026, 11, 24, 12, tzinfo=ZONE),
+                program=program,
+                host=DEFAULTS["hosts"]["max"],
+            )
+        prompt = json.loads(request.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("ungefähr 2 bis 3 Minuten", prompt)
+        self.assertIn("260 bis 360 Wörter", prompt)
+        self.assertIn("kennzeichne sie bei der Auflösung ausdrücklich als erfunden", prompt)
+        self.assertNotIn("erfinde niemals Nachrichten", prompt)
 
 
 if __name__ == "__main__":

@@ -56,14 +56,15 @@ erreicht sie über den authentifizierten Radio-Proxy unter `/speaker`.
    Textgenerierung und TTS wird die Vorschau ausschliesslich auf dem eigenen
    Gerät abgespielt. Falls der Browser automatisches Abspielen blockiert,
    **Vorschau abspielen** drücken. Fehler erscheinen in der Sektion und im Log.
-5. Für den geplanten Test Speaker aktivieren und eine Uhrzeit mindestens eine
-   Stunde in der Zukunft eintragen. Zu dieser Uhrzeit einen angemeldeten,
+5. Für den geplanten Test Speaker aktivieren und einen der festen
+   Sendezeitpunkte mindestens eine Stunde in der Zukunft abwarten. Zu dieser Uhrzeit einen angemeldeten,
    bereits gestarteten Player geöffnet lassen. Eine Stunde vorher muss die
    Vorbereitung im Log starten. Ab der Sendezeit läuft zunächst der aktuelle
    Song zu Ende. Sobald die individuellen Songansagen bereit sind, beginnt der
    Beitrag an einem Liedende und kündigt danach den nächsten Song an.
 
-Die Sendezeiten sind täglich und verwenden `Europe/Zurich`. Eine bei der
+Die festen Sendezeiten sind täglich um 08:00, 10:00, 12:00, 14:00 und 16:00
+in `Europe/Zurich`. Eine bei der
 Sommerzeitumstellung nicht existierende Uhrzeit entfällt; bei einer doppelt
 vorkommenden Uhrzeit wird die erste verwendet. Vorbereitungen beginnen eine
 reale Stunde vor dem Zielzeitpunkt. Ein pausiertes Radio lässt den Beitrag aus.
@@ -112,18 +113,19 @@ gerade abgespielt werden, bleiben zunächst erhalten.
 ## Wochenplan und Formate
 
 Der Standardplan gilt für `Europe/Zurich`; Vorbereitung und Ausspielung
-funktionieren wie oben beschrieben. Die Zeiten bleiben in den Einstellungen
-änderbar. Für Zeiten ohne Matrixeintrag wird die Feierabend-Lounge verwendet.
+funktionieren wie oben beschrieben. Die festen täglichen Sendezeiten sind
+08:00, 10:00, 12:00, 14:00 und 16:00; sie können nicht geändert werden.
+Für Zeiten ohne Matrixeintrag wird die Feierabend-Lounge verwendet.
 
-| Tag | 08:00 | 10:00 | 14:00 | 16:00 |
-|---|---|---|---|---|
-| Montag | Morgen-Kompass | Tech & Markt Radar | 60 Sekunden Klugscheisser | Feierabend-Lounge |
-| Dienstag | Morgen-Kompass | Deep Dive | Realitäts-Check | Tech & Markt Radar |
-| Mittwoch | Morgen-Kompass | 60 Sekunden Klugscheisser | Presseschau | Feierabend-Lounge |
-| Donnerstag | Morgen-Kompass | Tech & Markt Radar | Kleiner Weltuntergang | Deep Dive |
-| Freitag | Morgen-Kompass | 60 Sekunden Klugscheisser | Realitäts-Check | Presseschau |
-| Samstag | Feierabend-Lounge | Deep Dive | Presseschau | Kleiner Weltuntergang |
-| Sonntag | 60 Sekunden Klugscheisser | Deep Dive | Realitäts-Check | Feierabend-Lounge |
+| Tag | 08:00 | 10:00 | 12:00 | 14:00 | 16:00 |
+|---|---|---|---|---|---|
+| Montag | Morgen-Kompass | Tech & Markt Radar | Schätz-Duell | 60 Sekunden Klugscheisser | Feierabend-Lounge |
+| Dienstag | Morgen-Kompass | Deep Dive | 3 Schlagzeilen – 1 Lüge | Realitäts-Check | Tech & Markt Radar |
+| Mittwoch | Morgen-Kompass | 60 Sekunden Klugscheisser | Schätz-Duell | Presseschau | Feierabend-Lounge |
+| Donnerstag | Morgen-Kompass | Tech & Markt Radar | 3 Schlagzeilen – 1 Lüge | Kleiner Weltuntergang | Deep Dive |
+| Freitag | Morgen-Kompass | 60 Sekunden Klugscheisser | Schätz-Duell | Realitäts-Check | Presseschau |
+| Samstag | Feierabend-Lounge | Deep Dive | 3 Schlagzeilen – 1 Lüge | Presseschau | Kleiner Weltuntergang |
+| Sonntag | 60 Sekunden Klugscheisser | Deep Dive | Schätz-Duell | Realitäts-Check | Feierabend-Lounge |
 
 Die Einstellungen zeigen den heutigen Plan mit Uhrzeit, Format und Moderator
 in Schweizer Ortszeit. Er basiert auf den gespeicherten Sendezeiten und wird
@@ -132,18 +134,29 @@ Im Player steht der Plan auf dem Desktop in der Nachrichtenleiste. Mobil führt
 der Link im Speaker-Status zum Plan in der Queue; der nächste geplante Beitrag
 wird dort ebenfalls angezeigt.
 
+Das Schätz-Duell dauert ungefähr 90 Sekunden und wird nur mit einer Meldung
+mit passender Zahl produziert. Bei `3 Schlagzeilen – 1 Lüge` stammen zwei
+Optionen aus echten Meldungen; eine harmlose Option ist erfunden und wird bei
+der Auflösung ausdrücklich als solche gekennzeichnet. Das Quiz dauert etwa
+2 bis 3 Minuten; für seine Audiodatei gilt eine Obergrenze von 210 Sekunden
+einschliesslich Jingles. Fehlen genügend passende Meldungen, übernimmt die
+Feierabend-Lounge. Bei älteren gespeicherten Standardplänen wird der tägliche
+12-Uhr-Sendeplatz automatisch ergänzt.
+
 Der Wochenplan, die Stimmen und weitere Einstellungen stehen in der persistierten
 `config.json` im Volume. Über `GET /speaker/config` erhält man die vollständige
 Konfiguration; über `POST /speaker/config` kann man sie aktualisieren.
 Dabei das **vollständige** JSON zurücksenden, damit keine anderen Einstellungen
-auf Standardwerte zurückgesetzt werden. Die drei RSS-URLs sind fest und lassen
-sich auch über die API nicht ändern. Früher gespeicherte andere URLs werden
-beim Start durch diese Vorgaben ersetzt. Beispiel für einzelne Felder:
+auf Standardwerte zurückgesetzt werden. Die Sendezeiten sind fest vorgegeben
+und werden bei alten Konfigurationen beim Start aktualisiert. Die drei
+RSS-URLs sind fest und lassen sich auch über die API nicht ändern. Früher
+gespeicherte andere URLs werden beim Start durch diese Vorgaben ersetzt.
+Beispiel für einzelne Felder:
 
 ```json
 {
   "week_plan": {
-    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"}
+    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"}
   },
   "weather_location": {"name": "Zürich", "latitude": 47.3769, "longitude": 8.5417},
   "dialog_formats": ["morgen_kompass"],

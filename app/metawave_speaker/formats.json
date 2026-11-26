@@ -24,6 +24,28 @@
       "focus": ["news"],
       "prompt": "Erkläre ein aktuelles Stichwort und einen überraschenden Hintergrund, sofern dieser in den gelieferten Fakten steht. Erfinde keine Fakten."
     },
+    "schaetz_duell": {
+      "name": "Schätz-Duell: Mehr oder weniger?",
+      "host": "max",
+      "tone": "spielerisch, mitreissend und klar",
+      "topics": 1,
+      "focus": ["number_quiz"],
+      "duration": "rund 90 Sekunden",
+      "word_count": "180 bis 210 Wörter",
+      "prompt": "Stelle eine konkrete Schätzfrage zu einer bedeutsamen Zahl aus der Meldung und nenne einen Vergleichswert. Fordere die Hörer auf, im Kopf zu entscheiden, ob der echte Wert darüber oder darunter liegt. Sage danach wörtlich: Überlegt kurz mit. Löse erst dann auf und erkläre die Zahl mit dem Kontext der Meldung. Verwende als echte Antwort ausschliesslich einen Zahlenwert, der in den gelieferten Fakten steht; der Vergleichswert ist klar als Schätzwert zu kennzeichnen."
+    },
+    "drei_schlagzeilen_luege": {
+      "name": "3 Schlagzeilen – 1 Lüge",
+      "host": "max",
+      "tone": "kurios, spannend und fair",
+      "topics": 2,
+      "focus": ["curious"],
+      "duration": "ungefähr 2 bis 3 Minuten",
+      "word_count": "260 bis 360 Wörter",
+      "max_audio_seconds": 210,
+      "one_fictional_quiz_option": true,
+      "prompt": "Präsentiere genau drei kurze, ungewöhnliche Schlagzeilen als Quiz: Zwei müssen auf zwei unterschiedlichen gelieferten Meldungen beruhen und deren Fakten korrekt wiedergeben; genau eine weitere, harmlose Schlagzeile darf für das Quiz erfunden werden. Sage nach den drei Optionen wörtlich: Überlegt kurz mit. Löse erst dann auf, welche erfunden war, und ordne die beiden echten Meldungen knapp ein. Behaupte die erfundene Schlagzeile niemals als echte Nachricht und kennzeichne sie bei der Auflösung ausdrücklich als erfunden. Erfinde keine weiteren Fakten."
+    },
     "tech_markt_radar": {
       "name": "Tech & Markt Radar",
       "host": "lukas",
@@ -71,12 +93,12 @@
     "max": {"name": "Max", "voice": "Eric", "character": "locker, witzig und sarkastisch"}
   },
   "week_plan": {
-    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"},
-    "tuesday": {"08:00": "morgen_kompass", "10:00": "deep_dive", "14:00": "realitaets_check", "16:00": "tech_markt_radar"},
-    "wednesday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "14:00": "presseschau_absurd", "16:00": "feierabend_lounge"},
-    "thursday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "14:00": "kleiner_weltuntergang", "16:00": "deep_dive"},
-    "friday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "14:00": "realitaets_check", "16:00": "presseschau_absurd"},
-    "saturday": {"08:00": "feierabend_lounge", "10:00": "deep_dive", "14:00": "presseschau_absurd", "16:00": "kleiner_weltuntergang"},
-    "sunday": {"08:00": "klugscheisser_60s", "10:00": "deep_dive", "14:00": "realitaets_check", "16:00": "feierabend_lounge"}
+    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"},
+    "tuesday": {"08:00": "morgen_kompass", "10:00": "deep_dive", "12:00": "drei_schlagzeilen_luege", "14:00": "realitaets_check", "16:00": "tech_markt_radar"},
+    "wednesday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "12:00": "schaetz_duell", "14:00": "presseschau_absurd", "16:00": "feierabend_lounge"},
+    "thursday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "drei_schlagzeilen_luege", "14:00": "kleiner_weltuntergang", "16:00": "deep_dive"},
+    "friday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "presseschau_absurd"},
+    "saturday": {"08:00": "feierabend_lounge", "10:00": "deep_dive", "12:00": "drei_schlagzeilen_luege", "14:00": "presseschau_absurd", "16:00": "kleiner_weltuntergang"},
+    "sunday": {"08:00": "klugscheisser_60s", "10:00": "deep_dive", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "feierabend_lounge"}
   }
 }
