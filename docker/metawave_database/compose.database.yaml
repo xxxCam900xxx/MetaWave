@@ -1,6 +1,7 @@
 services:
   database:
     container_name: database
+    restart: unless-stopped
     build: 
       context: ../..
       dockerfile: docker/metawave_database/dockerfile.database

@@ -1,6 +1,7 @@
 services:
   app:
     container_name: client
+    restart: unless-stopped
     build: 
       context: ../..
       dockerfile: docker/metawave_app/dockerfile.app
