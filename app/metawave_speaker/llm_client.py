@@ -39,6 +39,13 @@ def _remove_leading_greeting(text: str) -> str:
     return LEADING_GREETING.sub("", text, count=1).lstrip(" ,.!:;")
 
 
+def _remove_speaker_labels(text: str, names: Sequence[str]) -> str:
+    labels = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True) if name)
+    if not labels:
+        return text
+    return re.sub(rf"(?im)^[ \t]*(?:{labels})[ \t]*:[ \t]*", "", text)
+
+
 def _number(value: int) -> str:
     units = ("null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun")
     teens = ("zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn")
@@ -149,7 +156,10 @@ def generate_script(
             "Schreibe einen Dialog. Jede Zeile beginnt exakt mit [HOST_A]: oder [HOST_B]:. "
             f"HOST_A ist {host['name']}; HOST_B ist {cohost['name']} und {cohost['character']}. "
             "Beide sprechen abwechselnd; keine weiteren Sprecher oder Regieanweisungen. "
-        ) if dialog else ""
+        ) if dialog else (
+            "Gib ausschliesslich den gesprochenen Text aus, ohne den Namen des Moderators "
+            f"{host['name']} als Präfix oder Sprecherlabel wie „{host['name']}:“ auszugeben. "
+        )
         payload["messages"] = [
             {"role": "system", "content": (
                 f"Du gestaltest {program['name']} bei MetaWave Radio. "
@@ -211,7 +221,10 @@ def generate_script(
                     if line.strip():
                         raise LLMError("Dialog enthält eine ungültige Sprecherzeile")
                     continue
-                spoken = clean(match.group(2), (item.source for item in items))
+                spoken = clean(
+                    _remove_speaker_labels(match.group(2), (host["name"], cohost["name"])),
+                    (item.source for item in items),
+                )
                 if not lines:
                     spoken = _remove_leading_greeting(spoken)
                 if spoken:
@@ -219,7 +232,10 @@ def generate_script(
             if not lines or {line.split("]", 1)[0] for line in lines} != {"[HOST_A", "[HOST_B"}:
                 raise LLMError("Dialog benötigt beide Moderatoren")
             return "\n".join([f"[HOST_A]: {clean(intro)}", *lines, f"[HOST_A]: {OUTRO}"])
-        body = _remove_leading_greeting(clean(body, (item.source for item in items)))
+        body = _remove_leading_greeting(clean(
+            _remove_speaker_labels(body, (host["name"],)),
+            (item.source for item in items),
+        ))
         if not body:
             raise LLMError("Sprechertext ist nach Bereinigung leer")
         return f"{clean(intro)}\n\n{body}\n\n{OUTRO}"

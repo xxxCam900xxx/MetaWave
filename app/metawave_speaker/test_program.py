@@ -149,18 +149,22 @@ class ProgramTests(unittest.TestCase):
                             host=DEFAULTS["hosts"]["lukas"], cohost=DEFAULTS["hosts"]["elena"], dialog=True)
 
     def test_short_program_keeps_its_60_second_word_target(self):
-        response = io.BytesIO(b'{"message":{"content":"Ein kurzer Beitrag."}}')
+        response = io.BytesIO(b'{"message":{"content":"Max: Ein kurzer Beitrag.\\nMax: Noch ein Satz."}}')
         program = {"name": "60 Sekunden Klugscheisser", "tone": "locker", "prompt": "Erkläre ein Thema."}
         with patch("urllib.request.urlopen", return_value=response) as request:
-            generate_script(
+            script = generate_script(
                 [NewsItem("Nachricht", "", "Quelle")],
                 datetime(2026, 11, 23, 8, tzinfo=ZONE),
                 program=program,
                 host={"name": "Max", "character": "locker"},
             )
+        self.assertNotIn("Max:", script)
+        self.assertIn("Ein kurzer Beitrag.", script)
+        self.assertIn("Noch ein Satz.", script)
         prompt = json.loads(request.call_args.args[0].data)["messages"][0]["content"]
         self.assertIn("rund 60 Sekunden", prompt)
         self.assertIn("110 bis 130 Wörter", prompt)
+        self.assertIn("ohne den Namen des Moderators Max als Präfix", prompt)
 
     def test_fake_headline_quiz_explicitly_labels_its_single_fictional_option(self):
         response = io.BytesIO(b'{"message":{"content":"Drei Schlagzeilen."}}')
