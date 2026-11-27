@@ -60,7 +60,8 @@ class PlaylistSyncTests(unittest.TestCase):
     def test_partial_download_is_reported_as_failure(self):
         with patch.object(downloader, "download_video", side_effect=[True, False]), \
              patch.object(downloader, "VIDEO_DELAY_SECONDS", 0), \
-             patch.object(downloader, "BATCH_DELAY_SECONDS", 0):
+             patch.object(downloader, "BATCH_DELAY_SECONDS", 0), \
+             patch.object(downloader, "UNAVAILABLE_FILE", Path(tempfile.mkdtemp()) / "unavailable_ids.json"):
             with self.assertRaisesRegex(RuntimeError, "1 von 2"):
                 downloader.download_in_batches(["one", "two"])
 

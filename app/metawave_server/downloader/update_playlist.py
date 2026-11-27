@@ -5,6 +5,7 @@ import json
 import time
 import re
 import math
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 from storage import write_json_atomic
 
@@ -16,6 +17,8 @@ PLAYLIST_URL = os.environ.get("PLAYLIST_URL", "")
 SONGS_DIR = Path(os.environ.get("SONGS_DIR", "/songs"))
 METADATA_FILE = SONGS_DIR / "metadata.json"
 PLAYLIST_FILE = SONGS_DIR / "playlist_urls.json"
+# Videos, die im letzten Download als dauerhaft nicht verfügbar erkannt wurden
+UNAVAILABLE_FILE = SONGS_DIR / ".metawave-downloader" / "unavailable_ids.json"
 
 SONGS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -35,7 +38,8 @@ class RateLimitError(RuntimeError):
 def is_rate_limit_error(stderr: str) -> bool:
     if not stderr:
         return False
-    lower = stderr.lower()
+    # "Sign in to confirm your age" ist eine Altersbeschränkung, keine Bot-Sperre.
+    lower = stderr.lower().replace("sign in to confirm your age", "")
     return any(token in lower for token in [
         "rate limit",
         "too many requests",
@@ -47,6 +51,22 @@ def is_rate_limit_error(stderr: str) -> bool:
         "confirm you're not a bot",
         "captcha",
     ])
+
+
+UNAVAILABLE_MARKERS = (
+    "private video",
+    "video unavailable",
+    "members-only",
+    "confirm your age",
+    "this video has been removed",
+    "not available in your country",
+)
+
+
+def is_unavailable_error(stderr: str) -> bool:
+    """Video ist dauerhaft nicht ladbar (gelöscht, privat, altersbeschränkt …)."""
+    lower = (stderr or "").lower()
+    return not is_rate_limit_error(stderr) and any(marker in lower for marker in UNAVAILABLE_MARKERS)
 
 
 def _yt_dlp_flatten(playlist_url: str):
@@ -131,8 +151,12 @@ def _make_yt_dlp_cmd(video_url: str):
     return cmd
 
 
-def download_video(video_url: str) -> bool:
-    """Lädt ein einzelnes Video, gibt True bei Erfolg zurück."""
+def download_video(video_url: str) -> bool | None:
+    """Lädt ein einzelnes Video.
+
+    True = Erfolg, None = Video dauerhaft nicht verfügbar (wird übersprungen),
+    False = echter Fehler.
+    """
     cmd = _make_yt_dlp_cmd(video_url)
     for attempt in range(1, MAX_RETRIES + 1):
         try:
@@ -145,11 +169,11 @@ def download_video(video_url: str) -> bool:
         except OSError as exc:
             print(f"[downloader] yt-dlp konnte nicht gestartet werden: {exc}")
             return False
+        if is_unavailable_error(error):
+            reason = next((line for line in error.splitlines() if "ERROR" in line), error.strip())
+            print(f"[downloader] Übersprungen (nicht verfügbar): {video_url} – {reason[:200]}")
+            return None
         print(f"[downloader] Versuch {attempt}/{MAX_RETRIES} fehlgeschlagen: {error}")
-        if not is_rate_limit_error(error) and any(
-            reason in error.lower() for reason in ("private video", "video unavailable", "members-only")
-        ):
-            return False
         if attempt < MAX_RETRIES:
             delay = min(INITIAL_DELAY_SECONDS * (2 ** (attempt - 1)), 900)
             print(f"[downloader] Nächster Versuch in {delay}s.")
@@ -163,6 +187,8 @@ def download_in_batches(video_urls):
     """Lädt die übergebenen Video-URLs in Batches mit kleinen Pausen."""
     total = len(video_urls)
     downloaded = 0
+    unavailable = 0
+    unavailable_ids = []
     processed = 0
 
     if total == 0:
@@ -179,6 +205,11 @@ def download_in_batches(video_urls):
             processed += 1
             if success:
                 downloaded += 1
+            elif success is None:
+                unavailable += 1
+                video_id = parse_qs(urlparse(url).query).get("v", [""])[0]
+                if video_id:
+                    unavailable_ids.append(video_id)
 
             if VIDEO_DELAY_SECONDS > 0:
                 time.sleep(VIDEO_DELAY_SECONDS)
@@ -187,9 +218,12 @@ def download_in_batches(video_urls):
             print(f"[downloader] Batch abgeschlossen. Warte {BATCH_DELAY_SECONDS}s vor dem nächsten Batch...")
             time.sleep(BATCH_DELAY_SECONDS)
 
-    print(f"[downloader] Fertig. {downloaded}/{total} Videos verarbeitet.")
-    if downloaded != total:
-        raise RuntimeError(f"{total - downloaded} von {total} Downloads fehlgeschlagen")
+    print(f"[downloader] Fertig. {downloaded}/{total} Videos geladen, {unavailable} nicht verfügbar übersprungen.")
+    UNAVAILABLE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(UNAVAILABLE_FILE, sorted(set(unavailable_ids)))
+    failed = total - downloaded - unavailable
+    if failed:
+        raise RuntimeError(f"{failed} von {total} Downloads fehlgeschlagen")
 
 
 def analyze_lufs(mp3_path: Path):
@@ -302,8 +336,14 @@ def build_metadata():
         if not isinstance(vid, str) or not vid:
             raise ValueError(f"Video-ID fehlt in {file.name}")
         if vid in info_by_id:
-            raise ValueError(f"Mehrere Audiodateien für Video-ID {vid}")
-        
+            # Gleiches Video unter anderem Dateinamen (z.B. YouTube-Titel geändert):
+            # neueste Datei behalten statt den ganzen Sync abzubrechen.
+            existing = SONGS_DIR / info_by_id[vid]["filename"]
+            if mp3_file.stat().st_mtime <= existing.stat().st_mtime:
+                print(f"[build_metadata] Duplikat für {vid} übersprungen: {mp3_file.name} (behalte {existing.name})")
+                continue
+            print(f"[build_metadata] Duplikat für {vid} übersprungen: {existing.name} (behalte {mp3_file.name})")
+
         # LUFS-Daten aus bestehender metadata.json übernehmen (falls vorhanden)
         lufs_data = existing_lufs.get(vid)
 

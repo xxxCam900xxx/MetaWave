@@ -154,6 +154,8 @@ def run_full_sync():
     previous_last_run = _sync_status["lastRun"]
     try:
         _persist_state()
+        # Veraltete Liste nicht verfügbarer Videos verwerfen; der Download dieses Laufs schreibt sie neu.
+        (SONGS_DIR / ".metawave-downloader" / "unavailable_ids.json").unlink(missing_ok=True)
         _log("=== Schritt 1/5: Lokale Titel erfassen ===")
         _sync_status["step"] = "metadata_pre"
         _run_script("build_metadata.py")

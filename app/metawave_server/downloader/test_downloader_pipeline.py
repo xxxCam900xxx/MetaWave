@@ -118,6 +118,21 @@ class DownloaderTests(unittest.TestCase):
         march = datetime(2026, 3, 10, 6, 0, tzinfo=zone).timestamp()
         self.assertTrue(schedule.should_sync(after_dst, march, None))
 
+    def test_unavailable_videos_do_not_block_cleanup_but_other_missing_do(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot = root / "snapshot.json"
+            metadata = root / "metadata.json"
+            snapshot.write_text(json.dumps({"memberships": {"1": ["one", "gone", "lost"]}, "active_ids": ["one", "gone", "lost"]}), encoding="utf-8")
+            (root / "one.mp3").write_bytes(b"audio")
+            metadata.write_text(json.dumps([{"id": "one", "filename": "one.mp3"}]), encoding="utf-8")
+            (root / "unavailable_ids.json").write_text(json.dumps(["gone"]), encoding="utf-8")
+            with patch.object(verify_downloads, "SNAPSHOT_FILE", str(snapshot)), patch.object(verify_downloads, "METADATA_FILE", str(metadata)):
+                with self.assertRaisesRegex(RuntimeError, "1 aktive Titel"):
+                    verify_downloads.main()
+                (root / "unavailable_ids.json").write_text(json.dumps(["gone", "lost"]), encoding="utf-8")
+                verify_downloads.main()
+
     def test_missing_download_and_changed_playlist_prevent_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -176,6 +191,33 @@ class DownloaderTests(unittest.TestCase):
                 update_playlist.download_in_batches(["https://example.test/one", "https://example.test/two"])
             self.assertFalse(update_playlist.download_video("https://example.test/private"))
             self.assertEqual(run.call_count, 2)
+
+    def test_unavailable_videos_are_skipped_without_failing_sync(self):
+        outcomes = [
+            subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+            subprocess.CompletedProcess([], 1, stdout="", stderr="WARNING: no JS runtime\nERROR: [youtube] x: Video unavailable. This video is not available"),
+            subprocess.CompletedProcess([], 1, stdout="", stderr="ERROR: [youtube] y: Sign in to confirm your age. This video may be inappropriate"),
+        ]
+        with patch.object(update_playlist.subprocess, "run", side_effect=outcomes) as run, \
+             patch.object(update_playlist.time, "sleep") as sleep, \
+             patch.object(update_playlist, "VIDEO_DELAY_SECONDS", 0), \
+             patch.object(update_playlist, "BATCH_DELAY_SECONDS", 0), \
+             patch.object(update_playlist, "UNAVAILABLE_FILE", Path(tempfile.mkdtemp()) / "unavailable_ids.json"):
+            update_playlist.download_in_batches(["one", "two", "three"])
+            self.assertEqual(run.call_count, 3)
+            sleep.assert_not_called()
+
+    def test_real_failure_still_fails_sync_when_others_are_unavailable(self):
+        unavailable = subprocess.CompletedProcess([], 1, stdout="", stderr="ERROR: Private video")
+        broken = subprocess.CompletedProcess([], 1, stdout="", stderr="ERROR: ffmpeg not found")
+        with patch.object(update_playlist.subprocess, "run", side_effect=[unavailable, broken]), \
+             patch.object(update_playlist.time, "sleep"), \
+             patch.object(update_playlist, "MAX_RETRIES", 1), \
+             patch.object(update_playlist, "VIDEO_DELAY_SECONDS", 0), \
+             patch.object(update_playlist, "BATCH_DELAY_SECONDS", 0), \
+             patch.object(update_playlist, "UNAVAILABLE_FILE", Path(tempfile.mkdtemp()) / "unavailable_ids.json"):
+            with self.assertRaisesRegex(RuntimeError, "1 von 2"):
+                update_playlist.download_in_batches(["one", "two"])
 
     def test_manual_sync_is_rejected_if_already_running(self):
         self.assertTrue(api_server._sync_lock.acquire(False))

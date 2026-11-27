@@ -22,7 +22,19 @@ def main():
         name = entry.get("filename") if isinstance(entry, dict) else None
         if isinstance(name, str) and Path(name).name == name and (root / name).is_file() and (root / name).stat().st_size:
             available.add(entry.get("id"))
-    missing = set(snapshot["active_ids"]) - available
+    # Nur Videos ausnehmen, die der Download dieses Laufs ausdrücklich als
+    # nicht verfügbar (gelöscht, privat, altersbeschränkt) gemeldet hat.
+    unavailable = set()
+    unavailable_file = Path(SNAPSHOT_FILE).parent / "unavailable_ids.json"
+    if unavailable_file.is_file():
+        with open(unavailable_file, encoding="utf-8") as file:
+            data = json.load(file)
+        if not isinstance(data, list):
+            raise ValueError("unavailable_ids.json ist ungültig")
+        unavailable = {vid for vid in data if isinstance(vid, str)}
+        if unavailable & set(snapshot["active_ids"]):
+            print(f"[sync] {len(unavailable & set(snapshot['active_ids']))} aktive Titel sind auf YouTube nicht verfügbar und werden ignoriert.")
+    missing = set(snapshot["active_ids"]) - available - unavailable
     if missing:
         raise RuntimeError(f"{len(missing)} aktive Titel fehlen nach dem Download; Cleanup abgebrochen")
     print(f"[sync] {len(snapshot['active_ids'])} aktive Titel lokal vorhanden.")
