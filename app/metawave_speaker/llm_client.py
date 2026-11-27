@@ -95,6 +95,8 @@ def generate_script(
     payload = {
         "model": model,
         "stream": False,
+        # Modell sofort entladen: Auf kleinen Servern braucht danach das TTS-Modell den RAM.
+        "keep_alive": 0,
         "options": {"temperature": 0.2, "num_predict": 1000},
         "messages": [
             {

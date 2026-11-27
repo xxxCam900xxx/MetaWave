@@ -44,6 +44,21 @@ class TTSEngine:
     def __init__(self) -> None:
         self.model = None
 
+    def unload(self) -> None:
+        """Gibt das TTS-Modell frei, damit Ollama genug Arbeitsspeicher hat."""
+        if self.model is None:
+            return
+        import ctypes
+        import gc
+
+        self.model = None
+        gc.collect()
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+        logger.info("Qwen TTS model unloaded")
+
     def render(self, text: str, output: Path, speaker: str | None = None) -> float:
         return self.render_segments([(speaker or os.getenv("SPEAKER_TTS_VOICE", "Ryan"), text)], output)
 

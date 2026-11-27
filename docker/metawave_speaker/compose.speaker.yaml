@@ -22,6 +22,8 @@ services:
     environment:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      # CPU-only Server: ein Beitrag braucht 15+ Minuten, Jobs starten 1h vor Sendezeit
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-1800}
       SPEAKER_TTS_DEVICE: cpu
       SPEAKER_TTS_MODEL: ${SPEAKER_TTS_MODEL:-Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice}
       SPEAKER_TTS_INSTRUCT: '${SPEAKER_TTS_INSTRUCT:-Sprich auf Deutsch wie ein freundlicher, natürlicher Radiomoderator: lebendig, klar und mit entspannten Sprechpausen.}'

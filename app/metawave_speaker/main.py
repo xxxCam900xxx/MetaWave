@@ -309,6 +309,9 @@ class Speaker:
                 log.warning("Wetter nicht verfügbar: %s", exc)
         markets = fetch_markets([entry.model_dump() for entry in config.watchlist]) if "markets" in program["focus"] else []
         dialog = format_id in config.dialog_formats
+        # Ollama und TTS passen auf kleinen Servern nicht gleichzeitig in den RAM.
+        with self.tts_lock:
+            self.tts.unload()
         script = generate_script(
             items, target.astimezone(ZONE),
             ollama_url=os.getenv("OLLAMA_URL", "http://ollama:11434"),
