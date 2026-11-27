@@ -15,14 +15,16 @@ import path from "path";
 import EventEmitter from "events";
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
-import { getRadioSchedule, storeRadioSchedule } from "../database/DatabaseLogic.js";
+import { ALL_WEEKDAYS, getRadioSchedule, storeRadioSchedule } from "../database/DatabaseLogic.js";
 import { buildProgramQueue, inAnnualWindow } from "../playlist/PlaylistProgram.js";
 
 const SONGS_DIR = path.resolve("/songs");
 const METADATA_FILE = path.join(SONGS_DIR, "metadata.json");
 const workTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "Europe/Zurich", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+// ISO-Wochentage: 1 = Montag … 7 = Sonntag
+const WEEKDAY_NUMBERS = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 
 export class RadioEngine extends EventEmitter {
   constructor() {
@@ -36,7 +38,7 @@ export class RadioEngine extends EventEmitter {
     this.minArtistDistance = 5;
     this.isPaused = false;
     this._pausedElapsed = 0;
-    this.workSchedule = { enabled: false, startTime: "09:00", endTime: "17:00" };
+    this.workSchedule = { enabled: false, startTime: "09:00", endTime: "17:00", days: [...ALL_WEEKDAYS] };
     this._lastScheduleShouldPlay = null;
     this.lastQueueHash = null;
     this.cachedQueueState = null;
@@ -76,9 +78,18 @@ export class RadioEngine extends EventEmitter {
     return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   }
 
+  _isValidDays(days) {
+    return Array.isArray(days) && days.length > 0 &&
+      days.every(day => Number.isInteger(day) && day >= 1 && day <= 7) &&
+      new Set(days).size === days.length;
+  }
+
   _shouldPlayForWorkSchedule(now = new Date()) {
     const { startTime, endTime } = this.workSchedule;
+    const days = this.workSchedule.days ?? ALL_WEEKDAYS;
     const parts = workTimeFormatter.formatToParts(now);
+    const today = WEEKDAY_NUMBERS[parts.find(part => part.type === "weekday").value];
+    const yesterday = today === 1 ? 7 : today - 1;
     const currentTime = Number(parts.find(part => part.type === "hour").value) * 60 +
       Number(parts.find(part => part.type === "minute").value);
     const [startHour, startMinute] = startTime.split(":").map(Number);
@@ -86,9 +97,13 @@ export class RadioEngine extends EventEmitter {
     const start = startHour * 60 + startMinute;
     const end = endHour * 60 + endMinute;
 
-    return start < end
-      ? currentTime >= start && currentTime < end
-      : currentTime >= start || currentTime < end;
+    if (start < end) {
+      return days.includes(today) && currentTime >= start && currentTime < end;
+    }
+    // Über Mitternacht (z.B. 22:00–06:00): Die Zeit nach Mitternacht gehört zum Starttag.
+    if (currentTime >= start) return days.includes(today);
+    if (currentTime < end) return days.includes(yesterday);
+    return false;
   }
 
   _applyWorkSchedule(applyImmediately = false) {
@@ -623,12 +638,13 @@ export class RadioEngine extends EventEmitter {
     else this.pause();
   }
 
-  async setWorkSchedule({ enabled, startTime, endTime }) {
-    if (typeof enabled !== "boolean" || !this._isValidTime(startTime) || !this._isValidTime(endTime) || startTime === endTime) {
+  async setWorkSchedule({ enabled, startTime, endTime, days = this.workSchedule.days ?? ALL_WEEKDAYS }) {
+    if (typeof enabled !== "boolean" || !this._isValidTime(startTime) || !this._isValidTime(endTime) || startTime === endTime ||
+        !this._isValidDays(days)) {
       throw new Error("INVALID_WORK_SCHEDULE");
     }
 
-    this.workSchedule = { enabled, startTime, endTime };
+    this.workSchedule = { enabled, startTime, endTime, days: [...days].sort((a, b) => a - b) };
     await storeRadioSchedule(this.workSchedule);
     this._applyWorkSchedule(true);
     this.broadcastSettingsUpdate();

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS radio_schedule (
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
   start_time CHAR(5) NOT NULL DEFAULT '09:00',
   end_time CHAR(5) NOT NULL DEFAULT '17:00',
+  days VARCHAR(13) NOT NULL DEFAULT '1,2,3,4,5,6,7',
   CHECK (id = 1)
 );
 

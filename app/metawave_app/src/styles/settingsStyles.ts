@@ -226,6 +226,31 @@ export const settingsStyles = StyleSheet.create<any>({
     fontSize: 15,
     fontWeight: "700",
   },
+  weekdayRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  weekdayChip: {
+    flex: 1,
+    alignItems: "center",
+    backgroundColor: colors.backgroundDark,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingVertical: 9,
+  },
+  weekdayChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  weekdayChipText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  weekdayChipTextActive: {
+    color: colors.textPrimary,
+  },
   scheduleSaveButton: {
     alignItems: "center",
     backgroundColor: colors.primary,

@@ -9,6 +9,18 @@ import { API_BASE } from "../src/config";
 import { settingsStyles as styles } from "../src/styles/settingsStyles";
 import SpeakerSettings from "../src/components/SpeakerSettings";
 
+// ISO-Wochentage wie im Backend: 1 = Montag … 7 = Sonntag
+const WEEKDAYS = [
+  { day: 1, label: "Mo", name: "Montag" },
+  { day: 2, label: "Di", name: "Dienstag" },
+  { day: 3, label: "Mi", name: "Mittwoch" },
+  { day: 4, label: "Do", name: "Donnerstag" },
+  { day: 5, label: "Fr", name: "Freitag" },
+  { day: 6, label: "Sa", name: "Samstag" },
+  { day: 7, label: "So", name: "Sonntag" },
+];
+const ALL_WEEKDAYS = WEEKDAYS.map(({ day }) => day);
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -25,6 +37,7 @@ export default function SettingsScreen() {
   const [workScheduleEnabled, setWorkScheduleEnabled] = useState(false);
   const [workStartTime, setWorkStartTime] = useState("09:00");
   const [workEndTime, setWorkEndTime] = useState("17:00");
+  const [workDays, setWorkDays] = useState<number[]>(ALL_WEEKDAYS);
   const tokenRef = React.useRef<string | null>(null);
 
   useEffect(() => {
@@ -72,6 +85,7 @@ export default function SettingsScreen() {
       if (typeof json?.workSchedule?.enabled === "boolean") setWorkScheduleEnabled(json.workSchedule.enabled);
       if (typeof json?.workSchedule?.startTime === "string") setWorkStartTime(json.workSchedule.startTime);
       if (typeof json?.workSchedule?.endTime === "string") setWorkEndTime(json.workSchedule.endTime);
+      if (Array.isArray(json?.workSchedule?.days)) setWorkDays(json.workSchedule.days);
     } catch (err) {
       // Ignore loading errors
     }
@@ -180,10 +194,20 @@ export default function SettingsScreen() {
     saveArtistDistance(rounded);
   };
 
+  const toggleWorkDay = (day: number) => {
+    setWorkDays(current =>
+      current.includes(day) ? current.filter(d => d !== day) : [...current, day].sort((a, b) => a - b)
+    );
+  };
+
   const saveWorkSchedule = async (enabled = workScheduleEnabled) => {
     if (!tokenRef.current) return;
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(workStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(workEndTime) || workStartTime === workEndTime) {
       Alert.alert("Ungültige Arbeitszeit", "Bitte Start und Ende im Format HH:MM eingeben. Die Zeiten müssen verschieden sein.");
+      return;
+    }
+    if (workDays.length === 0) {
+      Alert.alert("Ungültige Arbeitszeit", "Bitte mindestens einen Wochentag auswählen.");
       return;
     }
 
@@ -192,7 +216,7 @@ export default function SettingsScreen() {
       const res = await fetch(`${API_BASE}/stream/settings/work-schedule`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tokenRef.current}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled, startTime: workStartTime, endTime: workEndTime }),
+        body: JSON.stringify({ enabled, startTime: workStartTime, endTime: workEndTime, days: workDays }),
       });
       if (!res.ok) throw new Error("Work schedule save failed");
       setWorkScheduleEnabled(enabled);
@@ -285,7 +309,7 @@ export default function SettingsScreen() {
               <View style={styles.scheduleHeader}>
                 <View style={styles.settingInfo}>
                   <Text style={styles.settingLabel}>Arbeitszeiten</Text>
-                  <Text style={styles.settingDescription}>Radio täglich innerhalb dieses Zeitfensters automatisch einschalten (Schweizer Ortszeit)</Text>
+                  <Text style={styles.settingDescription}>Radio an den gewählten Tagen innerhalb dieses Zeitfensters automatisch einschalten, sonst pausieren (Schweizer Ortszeit)</Text>
                 </View>
                 <Switch
                   value={workScheduleEnabled}
@@ -305,6 +329,25 @@ export default function SettingsScreen() {
                   <Text style={styles.timeLabel}>Ende</Text>
                   <TextInput value={workEndTime} onChangeText={setWorkEndTime} style={styles.timeInput} placeholder="17:00" placeholderTextColor="#737373" keyboardType="numbers-and-punctuation" maxLength={5} editable={!saving} />
                 </View>
+              </View>
+              <Text style={[styles.timeLabel, { marginTop: 16 }]}>Wochentage</Text>
+              <View style={styles.weekdayRow}>
+                {WEEKDAYS.map(({ day, label, name }) => {
+                  const active = workDays.includes(day);
+                  return (
+                    <TouchableOpacity
+                      key={day}
+                      style={[styles.weekdayChip, active && styles.weekdayChipActive]}
+                      onPress={() => toggleWorkDay(day)}
+                      disabled={saving}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: active, disabled: saving }}
+                      accessibilityLabel={name}
+                    >
+                      <Text style={[styles.weekdayChipText, active && styles.weekdayChipTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
               <TouchableOpacity style={[styles.scheduleSaveButton, saving && styles.scheduleSaveButtonDisabled]} onPress={() => saveWorkSchedule()} disabled={saving}>
                 <Text style={styles.scheduleSaveButtonText}>Arbeitszeit speichern</Text>

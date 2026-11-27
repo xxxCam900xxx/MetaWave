@@ -287,6 +287,41 @@ test("work schedule uses Zurich local time in winter, summer and DST transitions
   assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-10-25T01:30:00Z")), true);
 });
 
+test("work schedule only plays on selected weekdays", () => {
+  // Januar 2026: 16. = Freitag, 17. = Samstag, 18. = Sonntag, 19. = Montag (UTC+1)
+  radio.workSchedule = { enabled: true, startTime: "09:00", endTime: "17:00", days: [1, 2, 3, 4, 5] };
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-16T10:00:00Z")), true);
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-17T10:00:00Z")), false);
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-18T10:00:00Z")), false);
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-19T10:00:00Z")), true);
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-19T16:00:00Z")), false);
+  radio.workSchedule = { enabled: true, startTime: "09:00", endTime: "17:00" };
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-17T10:00:00Z")), true);
+});
+
+test("overnight work schedule counts the hours after midnight to the start day", () => {
+  radio.workSchedule = { enabled: true, startTime: "22:00", endTime: "06:00", days: [5] };
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-16T22:00:00Z")), true);  // Fr 23:00
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-17T02:00:00Z")), true);  // Sa 03:00
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-17T05:00:00Z")), false); // Sa 06:00
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-17T22:00:00Z")), false); // Sa 23:00
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-16T02:00:00Z")), false); // Fr 03:00
+  radio.workSchedule = { enabled: true, startTime: "22:00", endTime: "06:00", days: [7] };
+  assert.equal(radio._shouldPlayForWorkSchedule(new Date("2026-01-19T02:00:00Z")), true);  // Mo 03:00
+});
+
+test("work schedule days are validated, sorted and kept when omitted", async () => {
+  radio.broadcastSettingsUpdate = () => {};
+  await radio.setWorkSchedule({ enabled: false, startTime: "09:00", endTime: "17:00", days: [5, 1, 3] });
+  assert.deepEqual(radio.workSchedule.days, [1, 3, 5]);
+  await radio.setWorkSchedule({ enabled: false, startTime: "08:00", endTime: "16:00" });
+  assert.deepEqual(radio.workSchedule.days, [1, 3, 5]);
+  for (const days of [[], [0], [8], [1, 1], [1.5], ["1"], "1,2"]) {
+    await assert.rejects(radio.setWorkSchedule({ enabled: false, startTime: "09:00", endTime: "17:00", days }), /INVALID_WORK_SCHEDULE/);
+  }
+  assert.deepEqual(radio.workSchedule.days, [1, 3, 5]);
+});
+
 test("jump by filename selects the intended track and cover after queue reordering", () => {
   resetRadio();
   radio.queue = [

@@ -173,7 +173,7 @@ router.post("/settings/work-schedule", async (req, res) => {
     return res.json({ status: 200, ...radio.getSettings() });
   } catch (err) {
     if (err.message === "INVALID_WORK_SCHEDULE") {
-      return res.status(400).json({ status: 400, message: "Arbeitszeit muss einen gültigen Start und ein gültiges Ende im Format HH:MM haben." });
+      return res.status(400).json({ status: 400, message: "Arbeitszeit muss einen gültigen Start und ein gültiges Ende im Format HH:MM sowie mindestens einen Wochentag haben." });
     }
     console.error("Failed to save work schedule:", err);
     return res.status(500).json({ status: 500, message: "Arbeitszeit konnte nicht gespeichert werden." });
