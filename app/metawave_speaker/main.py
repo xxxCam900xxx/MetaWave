@@ -19,7 +19,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from feeds import fetch_feed
 from jingle import add_jingles
@@ -27,7 +27,7 @@ from llm_client import generate_script
 from history import mark_played, unseen
 from markets import DEFAULT_WATCHLIST, fetch_markets
 from program import DEFAULTS, WEEKDAYS, planned_format, select_program
-from scheduler import BROADCAST_TIMES, ZONE, broadcasts, next_events
+from scheduler import BROADCAST_TIMES, ZONE, broadcasts, next_events, within_work_schedule
 from speech import clean
 from tts_engine import TTSEngine
 from weather import fetch_weather
@@ -65,6 +65,22 @@ PREVIOUS_DEFAULT_WATCHLIST = [
     {"symbol": "MSFT", "name": "Microsoft"},
     {"symbol": "BTC-USD", "name": "Bitcoin"},
 ]
+WORK_SCHEDULE_LEASE_SECONDS = 10
+
+
+class WorkSchedule(BaseModel):
+    enabled: StrictBool
+    startTime: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    endTime: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: list[StrictInt] = Field(min_length=1, max_length=7)
+
+    @model_validator(mode="after")
+    def valid_schedule(self):
+        if self.startTime == self.endTime or len(set(self.days)) != len(self.days) or any(
+            day < 1 or day > 7 for day in self.days
+        ):
+            raise ValueError("Ungültiger Arbeitszeitplan")
+        return self
 
 
 class Host(BaseModel):
@@ -221,6 +237,8 @@ class Speaker:
         self.transition: dict | None = None
         self.transition_task: asyncio.Task | None = None
         self.scheduler: asyncio.Task | None = None
+        self.work_schedule: WorkSchedule | None = None
+        self.work_schedule_received = 0.0
         for path in JOBS.glob("*.json"):
             record = read_json(path)
             if record.get("state") == "preparing":
@@ -478,8 +496,11 @@ class Speaker:
                     self.prune(now)
                     self.next_prune = time.monotonic() + 60
                 config = self.config
-                if config.enabled:
+                work_schedule = self.current_work_schedule()
+                if config.enabled and work_schedule is not None:
                     for target in broadcasts(config.times, now):
+                        if not within_work_schedule(target, work_schedule):
+                            continue
                         delay = (now - (target - timedelta(hours=1))).total_seconds()
                         path = job_path(target, config)
                         if 0 <= delay < 2 and not path.exists():
@@ -508,10 +529,13 @@ class Speaker:
             await asyncio.sleep(0.25)
 
     def due(self, playing: bool) -> dict | None:
-        if not self.config.enabled:
+        work_schedule = self.current_work_schedule()
+        if not self.config.enabled or work_schedule is None:
             return None
         now = datetime.now(UTC)
         for target in broadcasts(self.config.times, now):
+            if not within_work_schedule(target, work_schedule):
+                continue
             delay = (now - target).total_seconds()
             if not 0 <= delay < 2:
                 continue
@@ -520,6 +544,7 @@ class Speaker:
                 log.error("Scheduled audio was not prepared for %s", target)
                 write_json(path, {"state": "missed", "target": target.isoformat(), "error": "Kein vorbereiteter Beitrag vorhanden"})
                 return None
+
             record = read_json(path)
             if record.get("state") == "ready":
                 record["state"] = "claimed" if playing else "skipped"
@@ -534,6 +559,11 @@ class Speaker:
                 log.error("Speaker was not ready for %s", target)
             return None
         return None
+
+    def current_work_schedule(self) -> dict | None:
+        if self.work_schedule is None or time.monotonic() - self.work_schedule_received > WORK_SCHEDULE_LEASE_SECONDS:
+            return None
+        return self.work_schedule.model_dump()
 
 
 speaker: Speaker
@@ -568,7 +598,8 @@ app.add_middleware(
 @app.get("/status")
 async def status():
     now = datetime.now(UTC)
-    prepare, air = next_events(speaker.config.times, now) if speaker.config.enabled else (None, None)
+    work_schedule = speaker.current_work_schedule()
+    prepare, air = next_events(speaker.config.times, now, work_schedule) if speaker.config.enabled and work_schedule is not None else (None, None)
     latest = read_json(LATEST) if LATEST.exists() else None
     next_path = job_path(air, speaker.config) if air else None
     next_record = read_json(next_path) if next_path and next_path.exists() else None
@@ -592,7 +623,7 @@ async def status():
             if "items" in record:
                 last_played["items"] = record["items"]
             last_played_time = target
-    if speaker.config.enabled:
+    if speaker.config.enabled and work_schedule is not None:
         for path in scheduled:
             if not path.stem.endswith(f"-{revision(speaker.config)}"):
                 continue
@@ -600,7 +631,7 @@ async def status():
             if record.get("state") != "claimed" or not record.get("target"):
                 continue
             target = datetime.fromisoformat(record["target"])
-            if 0 <= (now - target).total_seconds() < 1800:
+            if 0 <= (now - target).total_seconds() < 1800 and within_work_schedule(target, work_schedule):
                 air = target
                 next_record = record
                 break
@@ -621,6 +652,8 @@ async def status():
         }
     today_program = []
     for target in broadcasts(speaker.config.times, now, days=1):
+        if work_schedule is None or not within_work_schedule(target, work_schedule):
+            continue
         format_id = planned_format(target, speaker.config.week_plan)
         program = DEFAULTS["formats"][format_id]
         today_program.append({
@@ -632,6 +665,7 @@ async def status():
         })
     return {
         "enabled": speaker.config.enabled,
+        "work_schedule_synced": work_schedule is not None,
         "timezone": str(ZONE),
         "next_prepare": prepare.isoformat() if prepare else None,
         "next_broadcast": air.isoformat() if air else None,
@@ -705,6 +739,13 @@ async def latest_audio():
 
 class DueRequest(BaseModel):
     playing: bool
+
+
+@app.post("/internal/work-schedule")
+async def update_work_schedule(schedule: WorkSchedule):
+    speaker.work_schedule = schedule
+    speaker.work_schedule_received = time.monotonic()
+    return {"ok": True}
 
 
 @app.post("/internal/due")

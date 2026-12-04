@@ -15,7 +15,7 @@ import main
 from feeds import _news_item, fetch_feed
 from jingle import add_jingles
 from llm_client import NewsItem, OUTRO
-from scheduler import broadcasts, next_events
+from scheduler import broadcasts, next_events, within_work_schedule
 
 UTC = timezone.utc
 ZONE = ZoneInfo("Europe/Zurich")
@@ -34,6 +34,30 @@ class ScheduleTests(unittest.TestCase):
         autumn = broadcasts(["02:30"], datetime(2026, 10, 25, 0, tzinfo=UTC), 1)
         self.assertEqual(spring, [])
         self.assertEqual(autumn, [datetime(2026, 10, 25, 0, 30, tzinfo=UTC)])
+
+    def test_selected_days_times_and_next_week_are_respected(self):
+        schedule = {"enabled": True, "startTime": "09:00", "endTime": "17:00", "days": [1, 5]}
+        monday = datetime(2026, 11, 23, 8, tzinfo=ZONE)
+        self.assertFalse(within_work_schedule(monday, schedule))
+        self.assertTrue(within_work_schedule(monday.replace(hour=10), schedule))
+        self.assertFalse(within_work_schedule(monday.replace(hour=17), schedule))
+        self.assertFalse(within_work_schedule(monday + timedelta(days=1, hours=2), schedule))
+        prepare, air = next_events(list(main.BROADCAST_TIMES), monday, schedule)
+        self.assertEqual(air.astimezone(ZONE), monday.replace(hour=10))
+        self.assertEqual(prepare.astimezone(ZONE), monday.replace(hour=9))
+        schedule["days"] = [1]
+        _, air = next_events(list(main.BROADCAST_TIMES), monday.replace(hour=17), schedule)
+        self.assertEqual(air.astimezone(ZONE), (monday + timedelta(days=7)).replace(hour=10))
+        schedule["enabled"] = False
+        self.assertTrue(within_work_schedule(monday + timedelta(days=1), schedule))
+
+    def test_overnight_schedule_uses_the_previous_start_day(self):
+        schedule = {"enabled": True, "startTime": "22:00", "endTime": "06:00", "days": [5]}
+        friday = datetime(2026, 11, 27, 22, tzinfo=ZONE)
+        self.assertTrue(within_work_schedule(friday, schedule))
+        self.assertTrue(within_work_schedule(friday + timedelta(hours=5), schedule))
+        self.assertFalse(within_work_schedule(friday + timedelta(hours=8), schedule))
+        self.assertFalse(within_work_schedule(friday - timedelta(hours=19), schedule))
 
 
 class FeedSecurityTests(unittest.TestCase):
@@ -114,6 +138,9 @@ class ApiTests(unittest.TestCase):
         self.tts.start()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
+        self.assertEqual(self.client.post("/internal/work-schedule", json={
+            "enabled": False, "startTime": "09:00", "endTime": "17:00", "days": list(range(1, 8))
+        }).status_code, 200)
 
     @staticmethod
     def render(engine, text, output, speaker=None):
@@ -138,6 +165,7 @@ class ApiTests(unittest.TestCase):
         config = self.client.get("/config").json()
         self.assertFalse(config["enabled"])
         self.assertEqual(config["times"], ["08:00", "10:00", "12:00", "14:00", "16:00"])
+        main.speaker.work_schedule_received -= main.WORK_SCHEDULE_LEASE_SECONDS + 1
         response = self.client.post("/trigger-prepare")
         self.assertEqual(response.status_code, 202)
         job_id = response.json()["id"]
@@ -265,6 +293,60 @@ class ApiTests(unittest.TestCase):
             weather.side_effect = ValueError("unvollständig")
             with self.assertRaisesRegex(RuntimeError, "Wetter nicht verfügbar"):
                 main.speaker.prepare_sync(main.speaker.config, monday, "speaker-failed.wav")
+
+    def test_work_schedule_filters_status_and_unavailable_schedule_pauses_automation(self):
+        schedule = {"enabled": True, "startTime": "10:00", "endTime": "16:00", "days": [1, 5]}
+        self.assertEqual(self.client.post("/internal/work-schedule", json=schedule).status_code, 200)
+        self.assertEqual(self.client.post("/internal/work-schedule", json=dict(schedule, days=[])).status_code, 422)
+        config = self.client.get("/config").json()
+        config["enabled"] = True
+        self.client.post("/config", json=config)
+        with patch("main.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 11, 24, 9, tzinfo=ZONE)
+            status = self.client.get("/status").json()
+        self.assertEqual(status["today_program"], [])
+        self.assertEqual(datetime.fromisoformat(status["next_broadcast"]).astimezone(ZONE),
+                         datetime(2026, 11, 27, 10, tzinfo=ZONE))
+        self.assertEqual(datetime.fromisoformat(status["next_prepare"]).astimezone(ZONE),
+                         datetime(2026, 11, 27, 9, tzinfo=ZONE))
+        main.speaker.work_schedule_received -= main.WORK_SCHEDULE_LEASE_SECONDS + 1
+        status = self.client.get("/status").json()
+        self.assertFalse(status["work_schedule_synced"])
+        self.assertIsNone(status["next_broadcast"])
+        self.assertIsNone(self.client.post("/internal/due", json={"playing": True}).json()["episode"])
+
+    def test_scheduler_prepares_only_allowed_broadcast_targets(self):
+        schedule = {"enabled": True, "startTime": "10:00", "endTime": "16:00", "days": [1, 5]}
+        self.client.post("/internal/work-schedule", json=schedule)
+        config = self.client.get("/config").json()
+        config["enabled"] = True
+        self.client.post("/config", json=config)
+        monday = datetime(2026, 11, 23, 10, tzinfo=ZONE).astimezone(UTC)
+        tuesday = monday + timedelta(days=1)
+        with patch("main.datetime", wraps=datetime) as clock:
+            clock.now.return_value = tuesday - timedelta(hours=1) + timedelta(milliseconds=200)
+            time.sleep(0.6)
+            self.assertFalse(main.job_path(tuesday, main.speaker.config).exists())
+            clock.now.return_value = monday - timedelta(hours=1) + timedelta(milliseconds=200)
+            path = main.job_path(monday, main.speaker.config)
+            for _ in range(50):
+                if path.exists() and main.read_json(path).get("state") == "ready":
+                    break
+                time.sleep(0.05)
+            self.assertTrue(path.exists())
+            self.assertEqual(main.read_json(path)["state"], "ready")
+
+    def test_scheduler_does_not_prepare_without_a_fresh_work_schedule(self):
+        config = self.client.get("/config").json()
+        config["enabled"] = True
+        self.client.post("/config", json=config)
+        main.speaker.work_schedule_received -= main.WORK_SCHEDULE_LEASE_SECONDS + 1
+        target = datetime(2026, 11, 23, 8, tzinfo=ZONE).astimezone(UTC)
+        with patch("main.datetime", wraps=datetime) as clock:
+            clock.now.return_value = target - timedelta(hours=1) + timedelta(milliseconds=200)
+            time.sleep(0.6)
+            self.assertFalse(main.job_path(target, main.speaker.config).exists())
+            self.assertIsNone(main.speaker.current)
 
     def test_today_program_uses_swiss_date_saved_plan_and_enabled_times(self):
         config = self.client.get("/config").json()

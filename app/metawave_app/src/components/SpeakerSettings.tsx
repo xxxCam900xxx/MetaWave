@@ -7,6 +7,7 @@ import { settingsStyles as styles } from "../styles/settingsStyles";
 type SpeakerConfig = { enabled: boolean; times: string[]; rss_urls: string[] };
 type SpeakerJob = { id: string; state: string; error?: string };
 type SpeakerStatus = {
+  work_schedule_synced: boolean;
   next_prepare: string | null;
   next_broadcast: string | null;
   today_date: string;
@@ -207,7 +208,10 @@ export default function SpeakerSettings({ token, isDesktop }: { token: string; i
               </View>
             ))}
           </View>
-          <Text style={[styles.settingDescription, { marginTop: 6 }]}>Täglich nach Schweizer Ortszeit</Text>
+          <Text style={[styles.settingDescription, { marginTop: 6 }]}>Nur innerhalb der aktivierten Radio-Arbeitszeiten; die Vorbereitung beginnt eine Stunde vorher.</Text>
+          {status && !status.work_schedule_synced && <Text style={[styles.settingDescription, { marginTop: 6 }]}>
+            Arbeitszeitplan nicht verfügbar. Automatische Vorbereitungen pausieren.
+          </Text>}
           <Text style={[styles.settingLabel, { marginTop: 20 }]}>Feste Nachrichtenquellen</Text>
           <Text style={styles.settingDescription}>Diese drei RSS-Feeds sind fest vorgegeben und können nicht geändert werden.</Text>
           {["heise online · IT", "SRF · Schweiz", "Google News · Zürich"].map((label, index) => (
@@ -232,7 +236,7 @@ export default function SpeakerSettings({ token, isDesktop }: { token: string; i
                 </View>
               ))}
               {status.today_program.length === 0 && (
-                <Text style={[styles.settingDescription, { marginTop: 8 }]}>Heute gibt es keine gültigen Sendezeiten.</Text>
+                <Text style={[styles.settingDescription, { marginTop: 8 }]}>Heute gibt es keine Sendezeiten innerhalb des verfügbaren Arbeitszeitplans.</Text>
               )}
               <Text style={[styles.settingDescription, { marginTop: 8 }]}>
                 Geplanter Ablauf; bei fehlenden passenden Meldungen kann die Feierabend-Lounge übernehmen.

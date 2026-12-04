@@ -27,10 +27,28 @@ def broadcasts(times: list[str], start: datetime, days: int = 3) -> list[datetim
     return sorted(set(result))
 
 
-def next_events(times: list[str], now: datetime) -> tuple[datetime | None, datetime | None]:
+def within_work_schedule(target: datetime, schedule: dict) -> bool:
+    if not schedule["enabled"]:
+        return True
+    local = target.astimezone(ZONE)
+    current = local.time().replace(tzinfo=None)
+    start = time.fromisoformat(schedule["startTime"])
+    end = time.fromisoformat(schedule["endTime"])
+    if start < end:
+        return local.isoweekday() in schedule["days"] and start <= current < end
+    if current >= start:
+        return local.isoweekday() in schedule["days"]
+    if current < end:
+        return (local - timedelta(days=1)).isoweekday() in schedule["days"]
+    return False
+
+
+def next_events(times: list[str], now: datetime, schedule: dict | None = None) -> tuple[datetime | None, datetime | None]:
     """Return the next preparation and broadcast in UTC."""
     now = now.astimezone(UTC)
-    candidates = broadcasts(times, now)
+    candidates = broadcasts(times, now, days=9)
+    if schedule is not None:
+        candidates = [target for target in candidates if within_work_schedule(target, schedule)]
     air = next((target for target in candidates if target > now), None)
     prepare = next((target - timedelta(hours=1) for target in candidates
                     if target - timedelta(hours=1) > now), None)

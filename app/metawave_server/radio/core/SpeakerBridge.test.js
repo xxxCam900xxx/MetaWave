@@ -15,10 +15,15 @@ let dueCalls = 0;
 let ackBody;
 let receivedRange;
 let transitionBody;
+let receivedSchedule;
 const upstream = http.createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  if (req.url === "/internal/due") {
+  if (req.url === "/internal/work-schedule") {
+    receivedSchedule = JSON.parse(Buffer.concat(chunks).toString());
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ ok: true }));
+  } else if (req.url === "/internal/due") {
     dueCalls++;
     const episode = dueCalls === 1 ? { key: "123-abcdef1234567890", filename: "speaker-test.wav", duration: 5, target: new Date().toISOString() } : null;
     res.setHeader("Content-Type", "application/json");
@@ -72,6 +77,8 @@ test("bridge prepares song-specific audio and acknowledges only when the song en
   const candidate = { previous: "First", following: "Second", previousFilename: "first.mp3", followingFilename: "second.mp3" };
   const radio = {
     isPaused: false, speakerEpisode: null, queue: [{}], pendingSpeaker: null,
+    workScheduleReady: true,
+    workSchedule: { enabled: true, startTime: "09:00", endTime: "17:00", days: [1, 5] },
     queueSpeaker(episode, onResult) { this.pendingSpeaker = { episode, onResult, prepared: null }; return true; },
     speakerCandidate() { return candidate; },
     _speakerCandidateMatches(prepared) { return Boolean(prepared); },
@@ -83,9 +90,13 @@ test("bridge prepares song-specific audio and acknowledges only when the song en
     const deadline = Date.now() + 4000;
     while (!started.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(started.length, 1);
+    assert.deepEqual(receivedSchedule, radio.workSchedule);
     assert.equal(ackBody, undefined);
     assert.equal(transitionBody.previous, "First");
     assert.equal(transitionBody.following, "Second");
+    radio.workSchedule = { enabled: true, startTime: "10:00", endTime: "16:00", days: [5] };
+    while (receivedSchedule.startTime !== "10:00" && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(receivedSchedule, radio.workSchedule);
     radio.pendingSpeaker.onResult(true);
     radio.pendingSpeaker = null;
     while (!ackBody && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));

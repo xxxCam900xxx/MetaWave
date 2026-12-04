@@ -59,10 +59,26 @@ export function startSpeakerBridge(radio) {
   let busy = false;
   let lastError = 0;
   let pendingAck = null;
+  let lastSchedule = null;
+  let lastScheduleSync = 0;
   return setInterval(async () => {
     if (busy) return;
     busy = true;
     try {
+      if (radio.workScheduleReady) {
+        const schedule = JSON.stringify(radio.workSchedule);
+        if (schedule !== lastSchedule || Date.now() - lastScheduleSync >= 1000) {
+          const sync = await fetch(`${base}/internal/work-schedule`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: schedule,
+            signal: AbortSignal.timeout(2000),
+          });
+          if (!sync.ok) throw new Error(`Arbeitszeit-Synchronisierung HTTP ${sync.status}`);
+          lastSchedule = schedule;
+          lastScheduleSync = Date.now();
+        }
+      }
       if (pendingAck) {
         const ack = await fetch(`${base}/internal/ack`, {
           method: "POST",

@@ -39,6 +39,7 @@ export class RadioEngine extends EventEmitter {
     this.isPaused = false;
     this._pausedElapsed = 0;
     this.workSchedule = { enabled: false, startTime: "09:00", endTime: "17:00", days: [...ALL_WEEKDAYS] };
+    this.workScheduleReady = false;
     this._lastScheduleShouldPlay = null;
     this.lastQueueHash = null;
     this.cachedQueueState = null;
@@ -59,7 +60,10 @@ export class RadioEngine extends EventEmitter {
     // so that covers, durations and LUFS values become available without restart.
     this._metadataMtime = null;
     this._metadataReloadInterval = setInterval(() => this._checkMetadataReload(), 30_000);
-    this._scheduleInterval = setInterval(() => this._applyWorkSchedule(), 30_000);
+    this._scheduleInterval = setInterval(() => {
+      if (this.workScheduleReady) this._applyWorkSchedule();
+      else this._loadWorkSchedule();
+    }, 30_000);
 
     this.loadQueue();
     this._loadWorkSchedule();
@@ -68,6 +72,7 @@ export class RadioEngine extends EventEmitter {
   async _loadWorkSchedule() {
     try {
       this.workSchedule = await getRadioSchedule();
+      this.workScheduleReady = true;
       this._applyWorkSchedule(true);
     } catch (err) {
       console.error("[RadioEngine] Arbeitszeiten konnten nicht geladen werden:", err);
@@ -644,8 +649,10 @@ export class RadioEngine extends EventEmitter {
       throw new Error("INVALID_WORK_SCHEDULE");
     }
 
-    this.workSchedule = { enabled, startTime, endTime, days: [...days].sort((a, b) => a - b) };
-    await storeRadioSchedule(this.workSchedule);
+    const schedule = { enabled, startTime, endTime, days: [...days].sort((a, b) => a - b) };
+    await storeRadioSchedule(schedule);
+    this.workSchedule = schedule;
+    this.workScheduleReady = true;
     this._applyWorkSchedule(true);
     this.broadcastSettingsUpdate();
   }

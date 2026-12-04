@@ -64,11 +64,22 @@ erreicht sie über den authentifizierten Radio-Proxy unter `/speaker`.
    Beitrag an einem Liedende und kündigt danach den nächsten Song an.
 
 Die festen Sendezeiten sind täglich um 08:00, 10:00, 12:00, 14:00 und 16:00
-in `Europe/Zurich`. Eine bei der
+in `Europe/Zurich`. Ist der Arbeitszeitplan des Radios aktiviert, werden nur
+Sendungen vorbereitet und eingeplant, deren Sendezeit innerhalb der gewählten
+Wochentage und Arbeitszeiten liegt. Der Beginn zählt dazu, das Ende nicht;
+bei Zeiten über Mitternacht gehört die Zeit nach Mitternacht zum Starttag.
+Die Vorbereitung darf bereits eine Stunde vor Arbeitsbeginn stattfinden,
+wenn die Sendezeit selbst in die Arbeitszeit fällt. Ist der Arbeitszeitplan
+deaktiviert, gelten alle festen Sendezeiten. Manuelle Vorschauen sind davon
+unabhängig. Eine bereits gestartete Vorbereitung wird bei einer Planänderung
+nicht abgebrochen; vor der Übergabe ans Radio wird der aktuelle Plan erneut geprüft.
+Der Radio-Server synchronisiert den Plan laufend zum Speaker. Fehlt diese
+Synchronisierung, pausieren automatische Vorbereitungen und Ausspielungen;
+der Speaker-Status zeigt dies an. Eine bei der
 Sommerzeitumstellung nicht existierende Uhrzeit entfällt; bei einer doppelt
 vorkommenden Uhrzeit wird die erste verwendet. Vorbereitungen beginnen eine
 reale Stunde vor dem Zielzeitpunkt. Ein pausiertes Radio lässt den Beitrag aus.
-In der Player-Queue zeigt ein separater Hinweis die nächste geplante
+In der Player-Queue zeigt ein separater Hinweis die nächste erlaubte geplante
 Sendezeit in Schweizer Ortszeit und kennzeichnet einen bekannten Ausfall;
 bei pausiertem Radio kann die Sendung
 ausfallen. Während die Sendung auf ein Liedende und ihre Songansagen wartet,
@@ -138,7 +149,7 @@ Daten vollständig oder ist die Wochenprognose unvollständig, fällt der Job mi
 einer Fehlermeldung aus.
 
 Die Einstellungen zeigen den heutigen Plan mit Uhrzeit, Format und Moderator
-in Schweizer Ortszeit. Er basiert auf den gespeicherten Sendezeiten und wird
+in Schweizer Ortszeit. Er berücksichtigt die aktiven Radio-Arbeitszeiten und wird
 regelmässig aktualisiert; bei ungeeigneten Meldungen kann die Lounge übernehmen.
 Im Player steht der Plan auf dem Desktop in der Nachrichtenleiste. Mobil führt
 der Link im Speaker-Status zum Plan in der Queue; der nächste geplante Beitrag
@@ -265,3 +276,5 @@ erfolgt ausschliesslich über `/speaker/...` am Radio mit dessen Bearer-Token.
 Formaten des aktuellen Schweizer Kalendertags sowie `next_program` für die
 nächste Sendung. Sobald diese bereit ist, zeigt `next_program` das tatsächlich
 vorbereitete Format, auch wenn ein Ersatzformat verwendet wurde.
+`work_schedule_synced` zeigt an, ob der Radio-Arbeitszeitplan aktuell
+verfügbar ist; ohne ihn sind `today_program` leer und die nächsten Zeiten null.

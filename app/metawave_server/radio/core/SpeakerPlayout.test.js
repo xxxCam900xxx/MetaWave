@@ -201,7 +201,9 @@ test("bridge and radio prepare, wait, play and acknowledge a complete handoff", 
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     res.setHeader("Content-Type", "application/json");
-    if (req.url === "/internal/due") {
+    if (req.url === "/internal/work-schedule") {
+      res.end(JSON.stringify({ ok: true }));
+    } else if (req.url === "/internal/due") {
       res.end(JSON.stringify({ episode: due++ === 0
         ? { filename, duration: 10, key: "123-abcdef1234567890", target: new Date().toISOString() }
         : null }));
