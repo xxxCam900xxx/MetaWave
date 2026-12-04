@@ -15,10 +15,12 @@ DEFAULT_WATCHLIST = [
     {"symbol": "^SSMI", "name": "Schweizer Leitindex SMI"},
     {"symbol": "^GDAXI", "name": "DAX"},
     {"symbol": "^GSPC", "name": "S und P 500"},
+    {"symbol": "NESN.SW", "name": "Nestlé"},
+    {"symbol": "ROG.SW", "name": "Roche"},
+    {"symbol": "NOVN.SW", "name": "Novartis"},
     {"symbol": "NVDA", "name": "Nvidia"},
     {"symbol": "AAPL", "name": "Apple"},
     {"symbol": "MSFT", "name": "Microsoft"},
-    {"symbol": "BTC-USD", "name": "Bitcoin"},
 ]
 
 

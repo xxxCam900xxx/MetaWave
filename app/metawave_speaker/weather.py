@@ -4,6 +4,7 @@ import json
 import math
 import urllib.parse
 import urllib.request
+from datetime import timedelta
 
 DESCRIPTIONS = {
     0: "klar", 1: "überwiegend klar", 2: "teilweise bewölkt", 3: "bedeckt",
@@ -26,7 +27,7 @@ def fetch_weather(latitude, longitude, location, target, timeout=12):
         "current": "temperature_2m,weather_code",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min",
         "hourly": "temperature_2m,weather_code",
-        "forecast_days": 3,
+        "forecast_days": 8,
     })
     request = urllib.request.Request(
         "https://api.open-meteo.com/v1/forecast?" + params,
@@ -44,6 +45,21 @@ def fetch_weather(latitude, longitude, location, target, timeout=12):
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
            for value in temperatures):
         raise ValueError("Wetterdaten enthalten ungültige Temperaturen")
+    forecast = []
+    for offset in range(7):
+        date = (target.astimezone(ZONE).date() + timedelta(days=offset)).isoformat()
+        day_index = daily["time"].index(date)
+        minimum = daily["temperature_2m_min"][day_index]
+        maximum = daily["temperature_2m_max"][day_index]
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+               for value in (minimum, maximum)):
+            raise ValueError(f"Wetterdaten für {date} enthalten ungültige Temperaturen")
+        forecast.append({
+            "datum": date,
+            "wetter": DESCRIPTIONS.get(daily["weather_code"][day_index], "Wetterlage unbekannt"),
+            "minimum_grad": minimum,
+            "maximum_grad": maximum,
+        })
     return {
         "ort": location, "messzeit": current["time"],
         "aktuell_grad": current["temperature_2m"],
@@ -55,4 +71,5 @@ def fetch_weather(latitude, longitude, location, target, timeout=12):
         "abend_zeit": hourly["time"][evening],
         "abend": DESCRIPTIONS.get(hourly["weather_code"][evening], "Wetterlage unbekannt"),
         "abend_grad": hourly["temperature_2m"][evening],
+        "wochenprognose": forecast,
     }

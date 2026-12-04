@@ -212,6 +212,60 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(all("13:00" not in slots for slots in migrated.week_plan.values()))
         self.assertEqual(main.read_json(main.CONFIG), migrated.model_dump())
 
+    def test_existing_defaults_migrate_once_and_custom_settings_are_preserved(self):
+        stored = self.client.get("/config").json()
+        stored.pop("program_version")
+        for day, slots in main.PREVIOUS_DEFAULT_SLOTS.items():
+            stored["week_plan"][day].update(slots)
+        stored["week_plan"]["monday"]["08:00"] = "deep_dive"
+        stored["watchlist"] = main.PREVIOUS_DEFAULT_WATCHLIST
+        main.write_json(main.CONFIG, stored)
+        migrated = main.Speaker().config
+        self.assertEqual(migrated.week_plan["monday"]["08:00"], "deep_dive")
+        self.assertEqual(migrated.week_plan["tuesday"]["08:00"], "wetter_woche")
+        self.assertEqual(migrated.week_plan["monday"]["16:00"], "boersen_update")
+        self.assertEqual([entry.model_dump() for entry in migrated.watchlist], main.DEFAULT_WATCHLIST)
+        self.assertNotIn("BTC-USD", [entry.symbol for entry in migrated.watchlist])
+        migrated.week_plan["tuesday"]["08:00"] = "morgen_kompass"
+        main.write_json(main.CONFIG, migrated.model_dump())
+        self.assertEqual(main.Speaker().config.week_plan["tuesday"]["08:00"], "morgen_kompass")
+
+    def test_custom_watchlist_loses_only_old_bitcoin_entry_during_migration(self):
+        stored = self.client.get("/config").json()
+        stored.pop("program_version")
+        stored["watchlist"] = [
+            {"symbol": "BTC-USD", "name": "Bitcoin"},
+            {"symbol": "NESN.SW", "name": "Meine Aktie"},
+        ]
+        main.write_json(main.CONFIG, stored)
+        migrated = main.Speaker().config
+        self.assertEqual([entry.model_dump() for entry in migrated.watchlist],
+                         [{"symbol": "NESN.SW", "name": "Meine Aktie"}])
+
+    def test_specialist_programs_use_only_their_data_and_report_failures(self):
+        monday = datetime(2026, 11, 23, 8, tzinfo=ZONE)
+        with patch("main.generate_script", return_value="Text") as generate, \
+                patch("main.fetch_weather", return_value={"ort": "Zürich"}) as weather, \
+                patch("main.fetch_markets", return_value=[{"name": "SMI"}]) as markets:
+            result = main.speaker.prepare_sync(main.speaker.config, monday, "speaker-weather.wav")
+            self.assertEqual(result["format_id"], "wetter_woche")
+            self.assertEqual(generate.call_args.args[0], [])
+            self.assertEqual(generate.call_args.kwargs["weather"], {"ort": "Zürich"})
+            markets.assert_not_called()
+            self.feed_mock.assert_not_called()
+            weather.reset_mock()
+            result = main.speaker.prepare_sync(main.speaker.config, monday.replace(hour=16), "speaker-market.wav")
+            self.assertEqual(result["format_id"], "boersen_update")
+            self.assertEqual(generate.call_args.kwargs["markets"], [{"name": "SMI"}])
+            weather.assert_not_called()
+            self.feed_mock.assert_not_called()
+            markets.return_value = []
+            with self.assertRaisesRegex(RuntimeError, "Keine Marktdaten"):
+                main.speaker.prepare_sync(main.speaker.config, monday.replace(hour=16), "speaker-failed.wav")
+            weather.side_effect = ValueError("unvollständig")
+            with self.assertRaisesRegex(RuntimeError, "Wetter nicht verfügbar"):
+                main.speaker.prepare_sync(main.speaker.config, monday, "speaker-failed.wav")
+
     def test_today_program_uses_swiss_date_saved_plan_and_enabled_times(self):
         config = self.client.get("/config").json()
         config["enabled"] = True
@@ -227,11 +281,11 @@ class ApiTests(unittest.TestCase):
         })
         self.assertEqual(
             [(entry["time"], entry["format_id"], entry["host"], entry["is_next"]) for entry in status["today_program"]],
-            [("08:00", "morgen_kompass", "Lukas", False),
-             ("10:00", "klugscheisser_60s", "Max", False),
+            [("08:00", "wetter_woche", "Elena", False),
+             ("10:00", "morgen_kompass", "Lukas", False),
              ("12:00", "deep_dive", "Elena", True),
              ("14:00", "realitaets_check", "Max", False),
-             ("16:00", "presseschau_absurd", "Max", False)],
+             ("16:00", "boersen_update", "Lukas", False)],
         )
         config["enabled"] = False
         self.assertEqual(self.client.post("/config", json=config).status_code, 200)
@@ -481,7 +535,7 @@ class ApiTests(unittest.TestCase):
                  for feed, count in enumerate((3, 1, 2))]
         self.feed_mock.side_effect = feeds
         with patch("main.generate_script", return_value="Text") as generate:
-            result = main.speaker.prepare_sync(main.speaker.config, datetime(2026, 11, 23, 8, tzinfo=ZONE), "speaker-test.wav")
+            result = main.speaker.prepare_sync(main.speaker.config, datetime(2026, 11, 23, 11, tzinfo=ZONE), "speaker-test.wav")
         self.assertEqual([item.title for item in generate.call_args.args[0]],
                          ["0-0", "1-0", "2-0"])
         self.assertEqual(result["items"][0], {"title": "0-0", "summary": "Zusammenfassung",

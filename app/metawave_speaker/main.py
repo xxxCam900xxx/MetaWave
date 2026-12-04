@@ -47,6 +47,24 @@ DEFAULT_FEEDS = [
     "https://www.srf.ch/news/bnf/rss/1890",
     "https://news.google.com/rss/search?q=Z%C3%BCrich&hl=de&gl=CH&ceid=CH:de",
 ]
+PREVIOUS_DEFAULT_SLOTS = {
+    "monday": {"08:00": "morgen_kompass", "16:00": "feierabend_lounge"},
+    "tuesday": {"08:00": "morgen_kompass", "10:00": "deep_dive", "16:00": "tech_markt_radar"},
+    "wednesday": {"08:00": "morgen_kompass", "16:00": "feierabend_lounge"},
+    "thursday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "16:00": "deep_dive"},
+    "friday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "16:00": "presseschau_absurd"},
+    "saturday": {"08:00": "feierabend_lounge"},
+    "sunday": {"08:00": "klugscheisser_60s"},
+}
+PREVIOUS_DEFAULT_WATCHLIST = [
+    {"symbol": "^SSMI", "name": "Schweizer Leitindex SMI"},
+    {"symbol": "^GDAXI", "name": "DAX"},
+    {"symbol": "^GSPC", "name": "S und P 500"},
+    {"symbol": "NVDA", "name": "Nvidia"},
+    {"symbol": "AAPL", "name": "Apple"},
+    {"symbol": "MSFT", "name": "Microsoft"},
+    {"symbol": "BTC-USD", "name": "Bitcoin"},
+]
 
 
 class Host(BaseModel):
@@ -67,6 +85,7 @@ class MarketSymbol(BaseModel):
 
 
 class Config(BaseModel):
+    program_version: int = 2
     enabled: bool = False
     times: list[str] = Field(default_factory=lambda: list(BROADCAST_TIMES))
     rss_urls: list[str] = Field(default_factory=lambda: list(DEFAULT_FEEDS))
@@ -170,8 +189,27 @@ class Speaker:
                     if "12:00" not in slots:
                         slots["12:00"] = default_slots["12:00"]
                         schedule_changed = True
+                    for slot, old_format in PREVIOUS_DEFAULT_SLOTS[day].items():
+                        if stored.get("program_version", 1) < 2 and slots.get(slot) == old_format:
+                            slots[slot] = default_slots[slot]
+                            schedule_changed = True
+            watchlist = stored.get("watchlist")
+            watchlist_changed = False
+            if stored.get("program_version", 1) < 2 and watchlist == PREVIOUS_DEFAULT_WATCHLIST:
+                stored["watchlist"] = copy.deepcopy(DEFAULT_WATCHLIST)
+                watchlist_changed = True
+            elif stored.get("program_version", 1) < 2 and isinstance(watchlist, list):
+                filtered = [entry for entry in watchlist if not (
+                    isinstance(entry, dict) and str(entry.get("symbol", "")).upper() == "BTC-USD"
+                )]
+                if filtered != watchlist:
+                    stored["watchlist"] = filtered
+                    watchlist_changed = True
+            if stored.get("program_version", 1) < 2:
+                stored["program_version"] = 2
+                schedule_changed = True
             self.config = Config.model_validate(stored)
-            if feeds_changed or schedule_changed:
+            if feeds_changed or schedule_changed or watchlist_changed:
                 write_json(CONFIG, self.config.model_dump())
         else:
             self.config = Config()
@@ -284,16 +322,19 @@ class Speaker:
     def prepare_sync(self, config: Config, target: datetime, filename: str) -> dict:
         feeds = []
         feed_errors = []
-        for url in config.rss_urls:
-            try:
-                feeds.append(fetch_feed(url))
-            except (OSError, ValueError, RuntimeError) as exc:
-                log.warning("RSS-Feed nicht verfügbar: %s", exc)
-                feed_errors.append(str(exc))
-        if not feeds:
-            raise RuntimeError("Alle RSS-Feeds sind nicht erreichbar: " + "; ".join(feed_errors))
-        items = [feed[index] for index in range(3) for feed in feeds if index < len(feed)]
-        items = unseen(items, target, HISTORY)
+        planned = DEFAULTS["formats"][planned_format(target, config.week_plan)]
+        items = []
+        if any(focus in planned["focus"] for focus in ("news", "tech", "curious", "number_quiz")):
+            for url in config.rss_urls:
+                try:
+                    feeds.append(fetch_feed(url))
+                except (OSError, ValueError, RuntimeError) as exc:
+                    log.warning("RSS-Feed nicht verfügbar: %s", exc)
+                    feed_errors.append(str(exc))
+            if not feeds:
+                raise RuntimeError("Alle RSS-Feeds sind nicht erreichbar: " + "; ".join(feed_errors))
+            items = [feed[index] for index in range(3) for feed in feeds if index < len(feed)]
+            items = unseen(items, target, HISTORY)
         format_id, program, items = select_program(target, config.week_plan, items)
         host = config.hosts[program["host"]]
         cohost_key = config.cohost if config.cohost != program["host"] else (
@@ -306,8 +347,10 @@ class Speaker:
                 location = config.weather_location
                 weather = fetch_weather(location.latitude, location.longitude, location.name, target)
             except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-                log.warning("Wetter nicht verfügbar: %s", exc)
+                raise RuntimeError(f"Wetter nicht verfügbar: {exc}") from exc
         markets = fetch_markets([entry.model_dump() for entry in config.watchlist]) if "markets" in program["focus"] else []
+        if "markets" in program["focus"] and not markets:
+            raise RuntimeError("Keine Marktdaten verfügbar")
         dialog = format_id in config.dialog_formats
         # Ollama und TTS passen auf kleinen Servern nicht gleichzeitig in den RAM.
         with self.tts_lock:

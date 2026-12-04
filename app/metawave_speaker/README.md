@@ -119,13 +119,23 @@ Für Zeiten ohne Matrixeintrag wird die Feierabend-Lounge verwendet.
 
 | Tag | 08:00 | 10:00 | 12:00 | 14:00 | 16:00 |
 |---|---|---|---|---|---|
-| Montag | Morgen-Kompass | Tech & Markt Radar | Schätz-Duell | 60 Sekunden Klugscheisser | Feierabend-Lounge |
-| Dienstag | Morgen-Kompass | Deep Dive | 3 Schlagzeilen – 1 Lüge | Realitäts-Check | Tech & Markt Radar |
-| Mittwoch | Morgen-Kompass | 60 Sekunden Klugscheisser | Schätz-Duell | Presseschau | Feierabend-Lounge |
-| Donnerstag | Morgen-Kompass | Tech & Markt Radar | 3 Schlagzeilen – 1 Lüge | Kleiner Weltuntergang | Deep Dive |
-| Freitag | Morgen-Kompass | 60 Sekunden Klugscheisser | Schätz-Duell | Realitäts-Check | Presseschau |
-| Samstag | Feierabend-Lounge | Deep Dive | 3 Schlagzeilen – 1 Lüge | Presseschau | Kleiner Weltuntergang |
-| Sonntag | 60 Sekunden Klugscheisser | Deep Dive | Schätz-Duell | Realitäts-Check | Feierabend-Lounge |
+| Montag | Wetter der Woche | Tech-Radar | Schätz-Duell | 60 Sekunden Klugscheisser | Börsen-Update |
+| Dienstag | Wetter der Woche | Morgen-Kompass | 3 Schlagzeilen – 1 Lüge | Realitäts-Check | Börsen-Update |
+| Mittwoch | Wetter der Woche | 60 Sekunden Klugscheisser | Schätz-Duell | Presseschau | Börsen-Update |
+| Donnerstag | Wetter der Woche | Morgen-Kompass | 3 Schlagzeilen – 1 Lüge | Kleiner Weltuntergang | Börsen-Update |
+| Freitag | Wetter der Woche | Morgen-Kompass | Schätz-Duell | Realitäts-Check | Börsen-Update |
+| Samstag | Wetter der Woche | Deep Dive | 3 Schlagzeilen – 1 Lüge | Presseschau | Kleiner Weltuntergang |
+| Sonntag | Wetter der Woche | Deep Dive | Schätz-Duell | Realitäts-Check | Feierabend-Lounge |
+
+Das Wetterformat behandelt täglich die Vorhersage für sieben Tage ab dem
+Sendetag am konfigurierten Ort. Das Börsen-Update behandelt werktags die
+verfügbaren Schweizer und internationalen Indizes und Aktien. Bitcoin ist
+nicht Teil der Standard-Watchlist. Die übrigen Formate erhalten keine Wetter-
+oder Kursdaten; RSS-Meldungen mit erkennbaren Börsen- oder Kryptothemen werden
+für diese Formate herausgefiltert. Die Schlagwortfilterung ist nicht perfekt.
+Wetter- und Börsensendungen benötigen keine RSS-Feeds. Fehlen ihre jeweiligen
+Daten vollständig oder ist die Wochenprognose unvollständig, fällt der Job mit
+einer Fehlermeldung aus.
 
 Die Einstellungen zeigen den heutigen Plan mit Uhrzeit, Format und Moderator
 in Schweizer Ortszeit. Er basiert auf den gespeicherten Sendezeiten und wird
@@ -156,7 +166,7 @@ Beispiel für einzelne Felder:
 ```json
 {
   "week_plan": {
-    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"}
+    "monday": {"08:00": "wetter_woche", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "boersen_update"}
   },
   "weather_location": {"name": "Zürich", "latitude": 47.3769, "longitude": 8.5417},
   "dialog_formats": ["morgen_kompass"],
@@ -168,6 +178,11 @@ Dies ist nur ein Ausschnitt: `week_plan` muss alle sieben englisch benannten
 Wochentage enthalten. `hosts` ordnet `lukas`, `elena` und `max` Namen,
 Qwen-Stimmen (`voice`) und Charaktere zu. Die Vorgaben sind Ryan, Vivian und
 Eric. `watchlist` enthält Objekte mit `symbol` und sprechbarem `name`.
+Beim ersten Start nach diesem Update werden die früheren Standardbelegungen
+der betroffenen Sendeplätze ersetzt; abweichend belegte Plätze bleiben
+erhalten. Die frühere Standard-Watchlist wird aktualisiert; bei einer eigenen
+Watchlist wird der bisherige Bitcoin-Eintrag `BTC-USD` entfernt. Spätere
+Änderungen an Plan und Watchlist bleiben erhalten.
 In `dialog_formats` können Format-IDs für Doppelmoderation eingetragen werden;
 ohne Einträge moderiert jeweils eine Person. Der Co-Host wird bei Bedarf so
 gewählt, dass zwei unterschiedliche Rollen sprechen. Formattexte, Zuordnung
@@ -180,8 +195,8 @@ erkennbaren Meldungen, wird ebenfalls die Lounge verwendet. Meldungen werden
 anhand normalisierter Titel und URLs dedupliziert; inhaltlich ähnliche Artikel
 mit anderen Titeln/URLs können weiterhin vorkommen. Nur bestätigte
 Ausstrahlungen schreiben die tägliche History, nicht Vorschauen oder
-fehlgeschlagene Jobs. Sind alle drei Feeds nicht erreichbar, schlägt der Job
-sichtbar fehl.
+fehlgeschlagene Jobs. Sind für ein Nachrichtenformat alle drei Feeds nicht erreichbar, schlägt der
+Job sichtbar fehl.
 
 Open-Meteo benötigt keinen Schlüssel. Die konfigurierbare Watchlist verwendet
 Yahoo-Finance-Chartdaten; Anbieter können verzögert, unvollständig oder

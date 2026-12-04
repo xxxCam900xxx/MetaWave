@@ -2,7 +2,7 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,15 +19,14 @@ class ProgramTests(unittest.TestCase):
     def test_week_plan_selects_all_slots_and_uses_zurich_time(self):
         topics = [NewsItem("Tech KI Software kuriose Panne", "Details", "Quelle")]
         expected = [
-            ["morgen_kompass", "tech_markt_radar", "klugscheisser_60s", "feierabend_lounge"],
-            ["morgen_kompass", "deep_dive", "realitaets_check", "tech_markt_radar"],
-            ["morgen_kompass", "klugscheisser_60s", "presseschau_absurd", "feierabend_lounge"],
-            ["morgen_kompass", "tech_markt_radar", "kleiner_weltuntergang", "deep_dive"],
-            ["morgen_kompass", "klugscheisser_60s", "realitaets_check", "presseschau_absurd"],
-            ["feierabend_lounge", "deep_dive", "presseschau_absurd", "kleiner_weltuntergang"],
-            ["klugscheisser_60s", "deep_dive", "realitaets_check", "feierabend_lounge"],
+            ["wetter_woche", "tech_markt_radar", "klugscheisser_60s", "boersen_update"],
+            ["wetter_woche", "morgen_kompass", "realitaets_check", "boersen_update"],
+            ["wetter_woche", "klugscheisser_60s", "presseschau_absurd", "boersen_update"],
+            ["wetter_woche", "morgen_kompass", "kleiner_weltuntergang", "boersen_update"],
+            ["wetter_woche", "morgen_kompass", "realitaets_check", "boersen_update"],
+            ["wetter_woche", "deep_dive", "presseschau_absurd", "kleiner_weltuntergang"],
+            ["wetter_woche", "deep_dive", "realitaets_check", "feierabend_lounge"],
         ]
-        from datetime import timedelta
         monday = datetime(2026, 11, 23, 8, tzinfo=ZONE)
         for day in range(7):
             for index, hour in enumerate((8, 10, 14, 16)):
@@ -51,11 +50,23 @@ class ProgramTests(unittest.TestCase):
     def test_unsuitable_news_and_weekend_tech_fall_back(self):
         from copy import deepcopy
         plan = deepcopy(DEFAULTS["week_plan"])
-        target = datetime(2026, 11, 24, 16, tzinfo=ZONE)
+        target = datetime(2026, 11, 23, 10, tzinfo=ZONE)
         item = NewsItem("Politik im Parlament", "", "Quelle")
         self.assertEqual(select_program(target, plan, [item])[0], "feierabend_lounge")
         plan["saturday"]["10:00"] = "tech_markt_radar"
         self.assertEqual(select_program(datetime(2026, 11, 28, 10, tzinfo=ZONE), plan, [item])[0], "feierabend_lounge")
+
+    def test_specialist_programs_do_not_depend_on_news_and_other_formats_exclude_markets(self):
+        target = datetime(2026, 11, 23, 8, tzinfo=ZONE)
+        market = NewsItem("Bitcoin und Aktienkurse steigen", "Börse und DAX.", "Quelle")
+        news = NewsItem("Schweizer Gemeinde eröffnet neue Schule", "", "Quelle")
+        for hour, expected in ((8, "wetter_woche"), (16, "boersen_update")):
+            selected, _, items = select_program(target.replace(hour=hour), DEFAULTS["week_plan"], [market, news])
+            self.assertEqual((selected, items), (expected, []))
+            self.assertEqual(select_program(target.replace(hour=hour), DEFAULTS["week_plan"], [])[0], expected)
+        selected, _, items = select_program(target.replace(hour=14), DEFAULTS["week_plan"], [market, news])
+        self.assertEqual(items, [news])
+        self.assertEqual(selected, "klugscheisser_60s")
 
     def test_quiz_slots_require_their_source_material(self):
         number_item = NewsItem("Ein Rekord mit 42 Teilnehmenden", "Der Verein meldet 42 Teilnehmende.", "Quelle")
@@ -91,14 +102,20 @@ class ProgramTests(unittest.TestCase):
                 unseen([first], target, path)
 
     def test_weather_maps_codes_and_uses_the_target_day(self):
-        data = {"current": {"time": "2026-11-23T07:00", "temperature_2m": 4, "weather_code": 61},
-                "daily": {"time": ["2026-11-23"], "weather_code": [3],
-                          "temperature_2m_min": [1], "temperature_2m_max": [7]},
+        dates = [(datetime(2026, 11, 22) + timedelta(days=i)).date().isoformat() for i in range(8)]
+        data = {"current": {"time": "2026-11-22T23:00", "temperature_2m": 4, "weather_code": 61},
+                "daily": {"time": dates, "weather_code": [0] + [3] * 7,
+                          "temperature_2m_min": [0] + [1] * 7, "temperature_2m_max": [0] + [7] * 7},
                 "hourly": {"time": ["2026-11-23T18:00"], "weather_code": [2], "temperature_2m": [3]}}
-        with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())) as request:
             result = fetch_weather(47.3, 8.5, "Zürich", datetime(2026, 11, 23, 8, tzinfo=ZONE))
         self.assertEqual((result["aktuell"], result["prognose"], result["maximum_grad"]), ("leichter Regen", "bedeckt", 7))
         self.assertEqual((result["abend"], result["abend_grad"]), ("teilweise bewölkt", 3))
+        self.assertEqual([day["datum"] for day in result["wochenprognose"]], dates[1:])
+        self.assertIn("forecast_days=8", request.call_args.args[0].full_url)
+        data["daily"]["temperature_2m_max"][-1] = None
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())), self.assertRaises(ValueError):
+            fetch_weather(47.3, 8.5, "Zürich", datetime(2026, 11, 23, 8, tzinfo=ZONE))
 
     def test_quote_uses_preceding_session_close_not_start_of_range(self):
         timestamps = [int(datetime(2026, 11, day, 15, tzinfo=timezone.utc).timestamp()) for day in (18, 19, 20)]

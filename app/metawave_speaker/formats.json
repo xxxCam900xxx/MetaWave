@@ -5,8 +5,24 @@
       "host": "lukas",
       "tone": "wach, souverän und freundlich",
       "topics": 3,
-      "focus": ["news", "weather", "markets"],
-      "prompt": "Fasse die wichtigsten verfügbaren Morgenmeldungen zusammen und ordne das verfügbare Tageswetter und den letzten Börsenstand ein."
+      "focus": ["news"],
+      "prompt": "Fasse die wichtigsten verfügbaren Morgenmeldungen zusammen."
+    },
+    "wetter_woche": {
+      "name": "Das Wetter der Woche",
+      "host": "elena",
+      "tone": "klar, freundlich und verständlich",
+      "topics": 0,
+      "focus": ["weather"],
+      "prompt": "Gib einen Wetterausblick für den angegebenen Ort und die sieben datierten Prognosetage. Beschreibe den Verlauf, wichtige Wetterwechsel und die tiefsten und höchsten Temperaturen. Unterscheide die aktuelle Messung von der unsicheren Vorhersage und erfinde keine Wetterdetails."
+    },
+    "boersen_update": {
+      "name": "Das Börsen-Update",
+      "host": "lukas",
+      "tone": "sachlich, verständlich und fokussiert",
+      "topics": 0,
+      "focus": ["markets"],
+      "prompt": "Berichte über die verfügbaren Schweizer und internationalen Indizes und Aktien. Nenne zu relevanten Werten den letzten Kurs, die Veränderung gegenüber dem vorherigen Handelsschluss und den Zeitpunkt. Behaupte keine unbelegten Ursachen oder Trends und gib keine Anlageempfehlungen."
     },
     "deep_dive": {
       "name": "Deep Dive: Warum eigentlich?",
@@ -47,12 +63,12 @@
       "prompt": "Präsentiere genau drei kurze, ungewöhnliche Schlagzeilen als Quiz: Zwei müssen auf zwei unterschiedlichen gelieferten Meldungen beruhen und deren Fakten korrekt wiedergeben; genau eine weitere, harmlose Schlagzeile darf für das Quiz erfunden werden. Sage nach den drei Optionen wörtlich: Überlegt kurz mit. Löse erst dann auf, welche erfunden war, und ordne die beiden echten Meldungen knapp ein. Behaupte die erfundene Schlagzeile niemals als echte Nachricht und kennzeichne sie bei der Auflösung ausdrücklich als erfunden. Erfinde keine weiteren Fakten."
     },
     "tech_markt_radar": {
-      "name": "Tech & Markt Radar",
+      "name": "Tech-Radar",
       "host": "lukas",
       "tone": "analytisch, modern und fokussiert",
       "topics": 2,
-      "focus": ["tech", "markets"],
-      "prompt": "Verbinde passende Technikmeldungen mit den gelieferten Marktständen. Behaupte keine unbelegten Ursachen für Kursbewegungen."
+      "focus": ["tech"],
+      "prompt": "Erkläre die wichtigsten verfügbaren Technikmeldungen verständlich und ohne Börsenkurse."
     },
     "realitaets_check": {
       "name": "Der Realitäts-Check",
@@ -75,7 +91,7 @@
       "host": "max",
       "tone": "spielerisch dramatisch und wie ein Kinotrailer",
       "topics": 2,
-      "focus": ["curious", "weather", "markets"],
+      "focus": ["curious"],
       "prompt": "Übertreibe nur bei eindeutig harmlosen Alltagsereignissen humorvoll; dramatisiere niemals Katastrophen, Verletzte oder reale Gefahren."
     },
     "feierabend_lounge": {
@@ -83,8 +99,8 @@
       "host": "elena",
       "tone": "ruhig, warm und abrundend",
       "topics": 3,
-      "focus": ["news", "weather", "markets"],
-      "prompt": "Fasse die verfügbaren Themen entspannt zusammen. Nenne Wetter und Marktstände nur, wenn passende Daten vorliegen."
+      "focus": ["news"],
+      "prompt": "Fasse die verfügbaren Themen entspannt zusammen."
     }
   },
   "hosts": {
@@ -93,12 +109,12 @@
     "max": {"name": "Max", "voice": "Eric", "character": "locker, witzig und sarkastisch"}
   },
   "week_plan": {
-    "monday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "feierabend_lounge"},
-    "tuesday": {"08:00": "morgen_kompass", "10:00": "deep_dive", "12:00": "drei_schlagzeilen_luege", "14:00": "realitaets_check", "16:00": "tech_markt_radar"},
-    "wednesday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "12:00": "schaetz_duell", "14:00": "presseschau_absurd", "16:00": "feierabend_lounge"},
-    "thursday": {"08:00": "morgen_kompass", "10:00": "tech_markt_radar", "12:00": "drei_schlagzeilen_luege", "14:00": "kleiner_weltuntergang", "16:00": "deep_dive"},
-    "friday": {"08:00": "morgen_kompass", "10:00": "klugscheisser_60s", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "presseschau_absurd"},
-    "saturday": {"08:00": "feierabend_lounge", "10:00": "deep_dive", "12:00": "drei_schlagzeilen_luege", "14:00": "presseschau_absurd", "16:00": "kleiner_weltuntergang"},
-    "sunday": {"08:00": "klugscheisser_60s", "10:00": "deep_dive", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "feierabend_lounge"}
+    "monday": {"08:00": "wetter_woche", "10:00": "tech_markt_radar", "12:00": "schaetz_duell", "14:00": "klugscheisser_60s", "16:00": "boersen_update"},
+    "tuesday": {"08:00": "wetter_woche", "10:00": "morgen_kompass", "12:00": "drei_schlagzeilen_luege", "14:00": "realitaets_check", "16:00": "boersen_update"},
+    "wednesday": {"08:00": "wetter_woche", "10:00": "klugscheisser_60s", "12:00": "schaetz_duell", "14:00": "presseschau_absurd", "16:00": "boersen_update"},
+    "thursday": {"08:00": "wetter_woche", "10:00": "morgen_kompass", "12:00": "drei_schlagzeilen_luege", "14:00": "kleiner_weltuntergang", "16:00": "boersen_update"},
+    "friday": {"08:00": "wetter_woche", "10:00": "morgen_kompass", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "boersen_update"},
+    "saturday": {"08:00": "wetter_woche", "10:00": "deep_dive", "12:00": "drei_schlagzeilen_luege", "14:00": "presseschau_absurd", "16:00": "kleiner_weltuntergang"},
+    "sunday": {"08:00": "wetter_woche", "10:00": "deep_dive", "12:00": "schaetz_duell", "14:00": "realitaets_check", "16:00": "feierabend_lounge"}
   }
 }
